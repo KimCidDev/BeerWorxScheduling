@@ -76,8 +76,9 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
 <div class="wrap grid">
 <aside aria-label="Settings">
   <fieldset><legend>Planning period</legend>
-    <div class="row"><span>From</span><input type="date" id="from" value="2027-01-04"></div>
-    <div class="row"><span>To</span><input type="date" id="to" value="2027-01-29"></div>
+    <div class="row"><span>From</span><input type="date" id="from" value="2027-01-01"></div>
+    <div class="row"><span>To</span><input type="date" id="to" value="2027-01-31"></div>
+    <div class="row"><span>Holidays (no work)</span><input type="text" id="holidays" value="2027-01-01" aria-label="Holidays, comma separated" style="width:150px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);font-size:15px"></div>
     <div class="row"><span>Include Saturdays</span><input type="checkbox" id="sat" style="width:22px;height:22px"></div>
     <div class="row"><span>Break (min)</span><input type="number" id="pause" min="0" max="90" step="5" value="30"></div>
     <div class="row"><span>Keep free for service calls (min/day)</span><input type="number" id="reserve" min="0" max="240" step="15" value="30"></div>
@@ -137,6 +138,13 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
     <div class="row"><span>Return to base every day</span><input type="checkbox" id="returnBase" checked style="width:22px;height:22px"></div>
     <div class="row"><span>Start far, work back to base</span><input type="checkbox" id="converge" style="width:22px;height:22px"></div>
   </fieldset>
+  <fieldset><legend>Actual schedule (to compare)</legend>
+    <p class="small mut" style="margin:0 0 6px">Load the visits that were really done — one row per visit: date, tech, account, start, end. The planner then plans the same visits for the same team and period, and both are measured the same way.</p>
+    <input type="file" id="actFile" accept=".csv,text/csv" aria-label="Actual schedule CSV file">
+    <textarea id="actText" aria-label="Paste actual schedule CSV"></textarea>
+    <div class="row"><button class="btn" type="button" id="actTpl">Insert template</button><button class="btn" type="button" id="actClear">Clear</button><button class="btn pri" type="button" id="actImport">Compare</button></div>
+    <div class="msg" id="actMsg"></div>
+  </fieldset>
   <fieldset style="border:0"><legend>Accounts</legend>
     <p class="small mut" style="margin:0 0 6px">Load a CSV of accounts (for example, the full book with real addresses) to replace the 100 in the demo. Copy the current list to see the format.</p>
     <input type="file" id="accFile" accept=".csv,text/csv" aria-label="Accounts CSV file">
@@ -174,6 +182,7 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
 <section aria-label="Map" style="margin-top:8px">
   <div class="bar">
     <div class="tabs"><button type="button" id="dPrev" aria-label="Previous day">‹</button><select id="daySel" aria-label="Day shown"></select><button type="button" id="dNext" aria-label="Next day">›</button></div>
+    <div class="tabs" id="viewTabs" hidden><button type="button" data-v="plan" aria-pressed="true">Plan</button><button type="button" data-v="actual" aria-pressed="false">Actual</button></div>
     <div class="tabs" id="techFilter"></div>
   </div>
   <div id="map" role="img" aria-label="Map of the routes"></div>
@@ -198,6 +207,7 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
 .wl .tr{height:16px;background:var(--panel);border-radius:4px;overflow:hidden}
 .wl .f{height:100%}
 </style>
+<section class="card" id="cmpCard" hidden style="margin-top:28px"></section>
 <div class="two">
   <section class="card"><h2>What if…</h2>
     <p class="small mut" style="margin:0">Same accounts, same team and availability; one policy changed at a time. A comparison with the real schedule needs the routes actually driven in a past month — that comes next.</p>
@@ -225,6 +235,7 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
 <section style="margin-top:28px">
   <h2>Schedule</h2>
   <p class="small mut" style="margin:0">One cell per technician per day: stops, km and finish time. Hatched cells: not available. Tap a route to see it stop by stop and highlight it on the map.</p>
+  <div class="row" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn" type="button" id="planCopy">Copy plan as CSV</button><a class="btn" id="planDl" download="beerworx-plan.csv" href="#" style="text-decoration:none;display:inline-flex;align-items:center">Download plan CSV</a><span class="small mut" id="planMsg"></span></div>
   <div class="scroll"><table class="sched" id="sched"></table></div>
   <div class="card" style="margin-top:14px"><h3 id="routeTitle" style="font-size:20px">Route</h3><ol class="stops" id="stops"></ol></div>
 </section>
@@ -294,7 +305,7 @@ const DEF_TECHS = ['Kim', 'Gabriel', 'Donovan', 'Alan'].map(name => ({ name, on:
 const DEF_RULES = [{ id: 1, on: true, tech: 'Kim', from: '2027-01-01', to: '2027-01-31', days: [], type: 'start_after', start: '08:00', end: '', note: 'January: only after 8 am' }];
 let accounts = DEFAULT_ACCOUNTS, techs = store.get('techs') || DEF_TECHS.map(t => ({ ...t })), rules = store.get('rules') || DEF_RULES.map(r => ({ ...r }));
 let byId = new Map(accounts.map(a => [a.id, a]));
-let plan = null, scen = {}, req = 0, worker = null, timer, dayF = '', techF = -1, sel = null;
+let plan = null, planned = null, actual = null, actualPlan = null, view = 'plan', scen = {}, req = 0, worker = null, timer, dayF = '', techF = -1, sel = null;
 
 /* ---------- team ---------- */
 function renderTechs() {
@@ -401,7 +412,7 @@ $('accFile').addEventListener('change', async e => {
 function params() {
   const n = id => +$(id).value;
   return {
-    from: $('from').value || '2027-01-04', to: $('to').value || '2027-01-29', sat: $('sat').checked, pause: n('pause'), reserve: n('reserve'),
+    from: $('from').value || '2027-01-01', to: $('to').value || '2027-01-31', holidays: ($('holidays').value.match(/\d{4}-\d\d-\d\d/g) || []), ignoreDue: !!actual, sat: $('sat').checked, pause: n('pause'), reserve: n('reserve'),
     svcBase: n('svcBase'), svcPerTap: Math.max(.5, n('svcPerTap')), useRecorded: $('useRecorded').checked, prioW: n('prioW'),
     roadFactor: Math.max(1, n('roadFactor')), vUrban: Math.max(10, n('vUrban')), vHwy: Math.max(20, n('vHwy')),
     lPer100: n('lPer100'), fuelPrice: n('fuelPrice'), hourCost: n('hourCost'), returnBase: $('returnBase').checked, converge: $('converge').checked,
@@ -428,7 +439,7 @@ function makeWorker() {
 function schedule() { clearTimeout(timer); $('status').textContent = 'Rebuilding the plan…'; timer = setTimeout(run, 250); }
 function run() {
   req++;
-  const P = params(), inp = { accounts, techs: techs.map(t => ({ ...t })), rules: rules.map(r => ({ ...r })), params: P };
+  const P = params(), inp = { accounts: actual ? accounts.filter(a => actual.ids.has(a.id)) : accounts, techs: techs.map(t => ({ ...t })), rules: rules.map(r => ({ ...r })), params: P };
   const sc = scenarios(P);
   scen = { order: sc.map(s => s.key), P };
   if (worker) worker.terminate();
@@ -438,18 +449,80 @@ function run() {
 }
 function onMsg(d) {
   if (d.req !== req) return;
-  if (d.type === 'main') { plan = d.plan; plan.P = scen.P; show(); }
+  if (d.type === 'main') { planned = d.plan; planned.P = scen.P; measureActual(); show(); }
   else if (d.type === 'scen') { scen[d.key] = d; renderScen(); }
   else if (d.type === 'done') { renderScen(true); }
 }
 
+/* ---------- actual schedule ---------- */
+const norm = s => String(s || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '');
+const ptime = s => { const m = String(s || '').trim().toLowerCase().match(/^(\d{1,2})(?::(\d{2}))?\s*([ap])?/); if (!m) return null; let h = +m[1]; const mm = +(m[2] || 0); if (m[3] === 'p' && h < 12) h += 12; if (m[3] === 'a' && h === 12) h = 0; return h * 60 + mm; };
+$('actTpl').addEventListener('click', () => {
+  const ex = accounts.slice(0, 3);
+  $('actText').value = 'date,tech,account,start,end\n' + [['2027-01-04', techs[0].name, ex[0], '6:00 am', '8:10 am'], ['2027-01-04', techs[0].name, ex[1], '8:30 am', '9:40 am'], ['2027-01-04', techs[0].name, ex[2], '10:00 am', '10:20 am']].map(r => [r[0], r[1], csvCell(r[2].name), r[3], r[4]].join(',')).join('\n');
+});
+$('actFile').addEventListener('change', async e => { const f = e.target.files[0]; if (f) $('actText').value = await f.text(); });
+$('actClear').addEventListener('click', () => { actual = null; actualPlan = null; view = 'plan'; $('actText').value = ''; $('actMsg').textContent = ''; setView('plan'); schedule(); });
+$('actImport').addEventListener('click', () => {
+  const rows = parseCSV($('actText').value), byName = new Map(accounts.map(a => [norm(a.name), a]));
+  const visits = [], miss = new Map(), bad = [];
+  rows.forEach((r, i) => {
+    const date = (r.date || '').trim(), ti = techs.findIndex(t => t.name.toLowerCase() === (r.tech || r.technician || '').trim().toLowerCase());
+    const a = byName.get(norm(r.account || r.site || r.customer)), st = ptime(r.start), en = ptime(r.end);
+    if (!/^\d{4}-\d\d-\d\d$/.test(date) || ti < 0 || st == null) { bad.push(i + 2); return; }
+    if (!a) { const k = r.account || r.site || r.customer; miss.set(k, (miss.get(k) || 0) + 1); return; }
+    visits.push({ date, tech: ti, id: a.id, start: st, end: en != null && en > st ? en : st + 30 });
+  });
+  if (!visits.length) { $('actMsg').innerHTML = '<span class="bad">No visits matched. Needed: date (YYYY-MM-DD), tech (a name from the team), account (a name from the accounts list), start.</span>'; return; }
+  const dates = visits.map(v => v.date).sort();
+  $('from').value = dates[0]; $('to').value = dates[dates.length - 1];
+  actual = { visits, ids: new Set(visits.map(v => v.id)), miss, bad };
+  $('actMsg').innerHTML = `<span class="good">${visits.length} visits matched, ${dates[0]} to ${dates[dates.length - 1]}.</span>` +
+    (miss.size ? ` <span class="bad">${miss.size} account name${miss.size > 1 ? 's' : ''} not in the accounts list (${[...miss.keys()].slice(0, 5).map(esc).join(', ')}${miss.size > 5 ? '…' : ''}) — add them to the accounts CSV to include them.</span>` : '') +
+    (bad.length ? ` <span class="bad">Skipped line ${bad.slice(0, 10).join(', ')}: check date, tech and start.</span>` : '');
+  schedule();
+});
+function measureActual() {
+  actualPlan = null;
+  if (!actual) return;
+  actualPlan = BWS.measure({ accounts, params: JSON.parse(JSON.stringify(planned.P)) }, actual.visits);
+  actualPlan.P = planned.P; actualPlan.days = planned.days;
+}
+function setView(v) {
+  view = v;
+  $('viewTabs').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v));
+  if (planned) show();
+}
+$('viewTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setView(b.dataset.v); });
+function renderCmp() {
+  const c = $('cmpCard');
+  if (!actualPlan) { c.hidden = true; return; }
+  c.hidden = false;
+  const a = actualPlan.m, p = planned.m;
+  const rows = [['Km driven', 'km', v => fmt(v) + ' km'], ['Fuel', 'fuel', money], ['Driving hours', 'travelH', v => fmt(v, 1) + ' h'], ['Service hours', 'svcH', v => fmt(v, 1) + ' h'], ['Technician-days', 'used', v => fmt(v)], ['Visits', 'served', v => fmt(v)], ['Visits per technician-day', 'perDay', v => fmt(v, 1)]];
+  const days = planned.days.filter(d => actualPlan.routes.some(r => r.date === d) || planned.routes.some(r => r.date === d));
+  const dk = (pl, d) => pl.routes.filter(r => r.date === d).reduce((s, r) => s + r.km, 0);
+  const dv = (pl, d) => pl.routes.filter(r => r.date === d).reduce((s, r) => s + r.stops.length, 0);
+  const kmD = a.km ? (p.km - a.km) / a.km * 100 : 0;
+  c.innerHTML = `<h2>Actual schedule × plan, same visits</h2>
+    <p style="margin:0 0 10px">${p.served < a.served ? `<span class="bad">The plan placed ${p.served} of ${a.served} visits — see "Not scheduled" before comparing.</span> ` : ''}For the ${a.served} visits actually done, the plan drives <b>${fmt(p.km)} km</b> against <b>${fmt(a.km)} km</b> (${kmD <= 0 ? '−' : '+'}${fmt(Math.abs(kmD))}%). Both are measured the same way: straight line × road factor, from and back to the base.</p>
+    <div class="scroll"><table class="ctab"><thead><tr><th></th><th>Actual</th><th>Plan</th><th>Difference</th></tr></thead><tbody>${rows.map(([l, k, f]) => { const d = a[k] ? (p[k] - a[k]) / a[k] * 100 : 0; return `<tr><td>${l}</td><td class="n">${f(a[k])}</td><td class="n">${f(p[k])}</td><td class="n">${Math.abs(d) < .5 ? '=' : (d > 0 ? '+' : '−') + fmt(Math.abs(d)) + '%'}</td></tr>`; }).join('')}</tbody></table></div>
+    <details style="margin-top:10px;border:0;padding:0"><summary class="small" style="cursor:pointer;font-weight:600">Day by day</summary><div class="scroll"><table class="ctab"><thead><tr><th>Day</th><th>Actual visits</th><th>Actual km</th><th>Plan visits</th><th>Plan km</th></tr></thead><tbody>${days.map(d => `<tr><td>${dlabel(d)}</td><td class="n">${dv(actualPlan, d)}</td><td class="n">${fmt(dk(actualPlan, d))}</td><td class="n">${dv(planned, d)}</td><td class="n">${fmt(dk(planned, d))}</td></tr>`).join('')}</tbody></table></div></details>`;
+}
+function planCSV() {
+  return 'date,tech,order,account,start,end,leg_km\n' + plan.routes.map(r => r.stops.map((s, i) => [r.date, techs[r.tech].name, i + 1, byId.get(s.id).name, toHHMM(Math.round(s.start)), toHHMM(Math.round(s.end)), fmt(s.leg, 1)].map(csvCell).join(',')).join('\n')).join('\n');
+}
+$('planCopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(planCSV()); $('planMsg').textContent = 'Copied.'; } catch (e) { $('planMsg').textContent = 'Copy was blocked here — use Download.'; } });
+$('planDl').addEventListener('click', () => { $('planDl').href = URL.createObjectURL(new Blob([planCSV()], { type: 'text/csv' })); });
+
 /* ---------- results ---------- */
 function show() {
-  const m = plan.m, P = plan.P, days = plan.days;
+  plan = view === 'actual' && actualPlan ? actualPlan : planned;
+  const m = planned.m, P = planned.P, days = planned.days;
   if (dayF && !days.includes(dayF)) dayF = '';
-  $('status').textContent = `Built in ${fmt(plan.ms / 1000, 1)} s · ${days.length} working days · ${plan.slots} technician shifts available · ${accounts.length} accounts`;
+  $('status').textContent = `Built in ${fmt(planned.ms / 1000, 1)} s · ${days.length} working days · ${planned.slots} technician shifts available · ${actual ? actual.ids.size + ' accounts from the actual schedule' : accounts.length + ' accounts'}`;
   $('headline').textContent = `${m.served} of ${m.due} due accounts scheduled in ${m.used} technician-days`;
-  const avail = plan.slots;
+  const avail = planned.slots;
   $('subline').textContent = `${dlabel(days[0])} – ${dlabel(days[days.length - 1])}. ${fmt(m.km)} km and ${fmt(m.travelH, 1)} h of driving for ${fmt(m.svcH, 1)} h of service — ${fmt(m.travelH / Math.max(1e-9, m.travelH + m.svcH) * 100)}% of field time is on the road. ${avail - m.used} shifts stay free for other work.`;
   const tiles = [
     ['Accounts scheduled', `${m.served}<small style="font-size:16px">/${m.due}</small>`, m.unserved ? `${m.unserved} not scheduled` : 'all due accounts placed'],
@@ -461,13 +534,14 @@ function show() {
   ];
   $('kpis').innerHTML = tiles.map(([l, v, b]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="b">${b}</div></div>`).join('');
   $('daySel').innerHTML = `<option value="">All days</option>` + days.map(d => { const r = plan.routes.filter(x => x.date === d); return `<option value="${d}" ${d === dayF ? 'selected' : ''}>${dlabel(d)} — ${r.length} route${r.length === 1 ? '' : 's'}</option>`; }).join('');
-  renderTechFilter(); renderLegend(); renderWorkload(); renderUn(); renderScen();
+  renderTechFilter(); renderLegend(); renderWorkload(); renderUn(); renderScen(); renderCmp();
+  $('viewTabs').hidden = !actualPlan;
   if (!plan.routes.some(r => sel && r.tech === sel.tech && r.date === sel.date && r.night === sel.night)) sel = plan.routes[0] ? { tech: plan.routes[0].tech, date: plan.routes[0].date, night: plan.routes[0].night } : null;
   renderSched(); draw(true);
 }
 function renderScen(done) {
-  if (!plan) return;
-  const cur = { key: 'Current settings', m: plan.m, unserved: plan.m.unserved, cur: true };
+  if (!planned) return;
+  const cur = { key: 'Current settings', m: planned.m, unserved: planned.m.unserved, cur: true };
   const rows = [cur].concat(scen.order.map(k => scen[k] ? { key: k, m: scen[k].m, unserved: scen[k].unserved } : { key: k }));
   const metrics = [['Km driven', 'km', v => fmt(v) + ' km'], ['Technician-days', 'used', v => fmt(v)], ['Driving hours', 'travelH', v => fmt(v, 1) + ' h'], ['Not scheduled', 'unserved', v => fmt(v)]];
   $('scen').innerHTML = metrics.map(([l, k, f]) => {
@@ -489,7 +563,7 @@ function renderWorkload() {
   }).join('');
 }
 function renderUn() {
-  const un = plan.unserved, nd = plan.notDue;
+  const un = planned.unserved, nd = planned.notDue;
   $('unCard').innerHTML = `<h2>Not scheduled</h2>
     <p style="margin:0">${un.length ? `${un.length} due account${un.length > 1 ? 's' : ''} could not be placed:` : 'Every account due in this period has a route.'}${nd.length ? ` ${nd.length} more ${nd.length > 1 ? 'are' : 'is'} not due yet (less than the minimum gap since the last visit).` : ''}</p>
     <ul class="list">${un.map(u => { const a = byId.get(u.id); return `<li><span>${esc(a.name)} <span class="small mut">· ${a.taps} taps · ${esc(a.label)}</span></span><span class="small bad" style="max-width:240px;text-align:right">${esc(u.reason)}</span></li>`; }).join('')}
@@ -615,7 +689,7 @@ document.querySelectorAll('aside fieldset input:not([data-t]):not([type=file]), 
 $('reset').addEventListener('click', () => {
   techs = DEF_TECHS.map(t => ({ ...t })); rules = DEF_RULES.map(r => ({ ...r })); accounts = DEFAULT_ACCOUNTS; byId = new Map(accounts.map(a => [a.id, a]));
   store.set('techs', null); store.set('rules', null);
-  const v = { from: '2027-01-04', to: '2027-01-29', pause: 30, reserve: 30, earlyDays: 5, latePen: 1.5, svcBase: 35, svcPerTap: 5.5, prioW: 1, roadFactor: 1.35, vUrban: 35, vHwy: 90, lPer100: 13.5, fuelPrice: 1.45, hourCost: 35 };
+  const v = { from: '2027-01-01', to: '2027-01-31', holidays: '2027-01-01', pause: 30, reserve: 30, earlyDays: 5, latePen: 1.5, svcBase: 35, svcPerTap: 5.5, prioW: 1, roadFactor: 1.35, vUrban: 35, vHwy: 90, lPer100: 13.5, fuelPrice: 1.45, hourCost: 35 };
   for (const k in v) $(k).value = v[k];
   ['sat', 'converge'].forEach(id => $(id).checked = false); ['useRecorded', 'returnBase'].forEach(id => $(id).checked = true);
   document.querySelector('input[name=km][value=wildcard]').checked = true; document.querySelector('input[name=wm][value=hard]').checked = true;

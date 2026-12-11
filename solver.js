@@ -29,7 +29,8 @@ var BWS = (function () {
   /* ---------- horizon and technician blocks ---------- */
   function horizon(P) {
     const a = dnum(P.from), b = dnum(P.to), days = [];
-    for (let n = a; n <= b; n++) { const w = wday(n); if (w < 5 || (w === 5 && P.sat)) days.push(n); }
+    const hol = new Set((P.holidays || []).map(dnum));
+    for (let n = a; n <= b; n++) { const w = wday(n); if ((w < 5 || (w === 5 && P.sat)) && !hol.has(n)) days.push(n); }
     return days;
   }
   function blocks(techs, rules, days, P) {
@@ -62,7 +63,8 @@ var BWS = (function () {
     const h0 = days[0], h1 = days[days.length - 1];
     const acc = inp.accounts, nodes = [BASE], notDue = [];
     for (const a of acc) {
-      const last = dnum(a.last), dueFrom = last + a.minGap, dueTo = last + a.maxGap;
+      const last = dnum(a.last);
+      const dueFrom = P.ignoreDue ? -1e9 : last + a.minGap, dueTo = P.ignoreDue ? 1e9 : last + a.maxGap;
       if (dueFrom > h1) { notDue.push({ id: a.id, from: dstr(dueFrom) }); continue; }
       nodes.push(Object.assign({}, a, { dueFrom, dueTo }));
     }
@@ -247,6 +249,37 @@ var BWS = (function () {
     };
   }
 
+  /* ---------- measure a schedule that was actually driven, with the same distance model ---------- */
+  // visits: [{date:'YYYY-MM-DD', tech: index, id, start: min, end: min}]
+  function measure(inp, visits) {
+    const P = inp.params; P.costKm = P.lPer100 / 100 * P.fuelPrice;
+    const byId = new Map(inp.accounts.map(a => [a.id, a])), groups = new Map();
+    visits.forEach(v => { const k = v.tech + '|' + v.date; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(v); });
+    const R = [], perTech = {};
+    let km = 0, travel = 0, svc = 0, served = 0, taps = 0;
+    const tt = d => d <= 8 ? d / P.vUrban * 60 : 8 / P.vUrban * 60 + (d - 8) / P.vHwy * 60;
+    for (const [k, vs] of groups) {
+      vs.sort((x, y) => x.start - y.start);
+      let prev = BASE, rk = 0, rt = 0, rs = 0;
+      const stops = vs.map(v => {
+        const a = byId.get(v.id), d = hav(prev, a) * P.roadFactor;
+        rk += d; rt += tt(d); rs += v.end - v.start; prev = a; served++; taps += a.taps || 0;
+        return { id: v.id, start: v.start, end: v.end, wait: 0, late: 0, leg: d };
+      });
+      let back = 0; if (P.returnBase) { back = hav(prev, BASE) * P.roadFactor; rk += back; rt += tt(back); }
+      const t = vs[0].tech, first = stops[0], last = stops[stops.length - 1];
+      const depart = first.start - tt(first.leg), finish = last.end + (back ? tt(back) : 0);
+      km += rk; travel += rt; svc += rs;
+      const pt = perTech[t] = perTech[t] || { days: 0, hours: 0, km: 0 }; pt.days++; pt.hours += (finish - depart) / 60; pt.km += rk;
+      R.push({ tech: t, date: vs[0].date, night: first.start >= 1080, depart, finish, km: rk, travel: rt, svc: rs, wait: 0, late: 0, back, stops });
+    }
+    R.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.tech - b.tech);
+    const fuelL = km * P.lPer100 / 100;
+    return { routes: R, perTech, unserved: [], notDue: [], days: horizon(P).map(dstr), slots: 0,
+      m: { km, fuel: fuelL * P.fuelPrice, fuelL, travelH: travel / 60, svcH: svc / 60, waitH: 0, lateMin: 0, used: R.length, served, taps, night: 0,
+        perDay: R.length ? served / R.length : 0, kmPerAcc: served ? km / served : 0, due: served, unserved: 0 } };
+  }
+
   function solve(inp, iters, seed) {
     const P = inp.params;
     P.costKm = P.lPer100 / 100 * P.fuelPrice;
@@ -254,7 +287,7 @@ var BWS = (function () {
     return report(pb, optimize(pb, iters || P.iters || 3000, seed || 101));
   }
 
-  return { solve, BASE, WD, dnum, dstr, wday, tmin, horizon, blocks };
+  return { solve, measure, BASE, WD, dnum, dstr, wday, tmin, horizon, blocks };
 })();
 if (typeof module !== 'undefined') module.exports = BWS;
 if (typeof self !== 'undefined' && typeof importScripts === 'function') {
