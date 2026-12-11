@@ -76,11 +76,12 @@ var BWS = (function () {
       D[i * n + j] = d;
       T[i * n + j] = d <= 8 ? d / P.vUrban * 60 : 8 / P.vUrban * 60 + (d - 8) / P.vHwy * 60;
     }
-    const A = new Float64Array(n), B = new Float64Array(n), S = new Float64Array(n), DB = new Float64Array(n);
+    const A = new Float64Array(n), B = new Float64Array(n), S = new Float64Array(n), DB = new Float64Array(n), TG = new Float64Array(n);
     const dayOk = [];
     for (let i = 1; i < n; i++) {
       const c = nodes[i];
       DB[i] = D[i];
+      TG[i] = P.ignoreDue ? -1 : dnum(c.last) + Math.round((c.minGap + c.maxGap) / 2); // ideal date: middle of the visit window
       S[i] = P.useRecorded && c.svc ? c.svc : P.svcBase + P.svcPerTap * (c.taps || 1);
       let lo = c.lo, hi = c.hi;
       if (c.keyed && P.keyMode === 'normal') {
@@ -97,7 +98,7 @@ var BWS = (function () {
     }
     const nb = [];
     for (let i = 1; i < n; i++) { const arr = []; for (let j = 1; j < n; j++) if (j !== i) arr.push(j); arr.sort((x, y) => D[i * n + x] - D[i * n + y]); nb[i] = arr; }
-    return { P, days, slots, nodes, n, D, T, A, B, S, DB, dayOk, nb, notDue };
+    return { P, days, slots, nodes, n, D, T, A, B, S, DB, TG, dayOk, nb, notDue };
   }
   const allowed = (pb, c, s) => pb.dayOk[c][s.day] === 1 && (!s.night || (pb.nodes[c].keyed && pb.P.keyMode !== 'normal'));
 
@@ -105,48 +106,57 @@ var BWS = (function () {
   function cost(pb, seq, s, ins, pos) {
     const len = seq.length + (ins > 0 ? 1 : 0);
     if (!len) return 0;
-    const { n, D, T, A, B, S, DB, P } = pb;
+    const { n, D, T, A, B, S, DB, TG, P } = pb;
     const at = i => ins > 0 ? (i < pos ? seq[i] : i === pos ? ins : seq[i - 1]) : seq[i];
     const f = at(0);
-    let t = Math.max(s.start, A[f] - T[f]), prev = 0, km = 0, tr = 0, w = 0, late = 0, up = 0;
+    let t = Math.max(s.start, A[f] - T[f]), prev = 0, km = 0, tr = 0, w = 0, late = 0, up = 0, off = 0;
     for (let i = 0; i < len; i++) {
       const c = at(i), k = prev * n + c;
       km += D[k]; tr += T[k]; t += T[k];
       if (t < A[c]) { w += A[c] - t; t = A[c]; }
       if (t > B[c] + 1e-9) { if (P.hardWin) return Infinity; late += t - B[c]; }
       if (P.converge && prev) { const u = DB[c] - DB[prev] - 1.5; if (u > 0) up += u; }
+      if (TG[c] > 0) off += Math.abs(s.date - TG[c]);
       t += S[c]; prev = c;
     }
     if (P.returnBase) { km += D[prev * n]; tr += T[prev * n]; t += T[prev * n]; }
     if (t + s.pause > s.end + 1e-9) return Infinity;
-    return km * P.costKm + (tr + w * .5) / 60 * P.hourCost + late * P.latePen + up * P.costKm * 4 + 12;
+    return km * P.costKm + (tr + w * .5) / 60 * P.hourCost + late * P.latePen + up * P.costKm * 4 + off * (P.dayPen ?? 6) + 12;
   }
   const penalty = (pb, c) => 600 + (pb.nodes[c].taps || 1) * 90 * pb.P.prioW;
 
   function insertAll(pb, routes, costs, list, r, noise) {
     const un = [];
+    const load = {}; if (pb.P.balW) routes.forEach((s, ri) => { if (s.length) { const t = pb.slots[ri].tech; load[t] = (load[t] || 0) + 1; } });
     for (const c of list) {
       let best = Infinity, br = -1, bp = -1;
       const seen = new Set();
       for (let ri = 0; ri < pb.slots.length; ri++) {
         const s = pb.slots[ri]; if (!allowed(pb, c, s)) continue;
         const seq = routes[ri];
-        if (!seq.length) { const k = s.start + '|' + s.end + '|' + s.night; if (seen.has(k)) continue; seen.add(k); }
+        if (!seq.length) { const k = s.tech + '|' + s.date + '|' + s.start + '|' + s.end + '|' + s.night; if (seen.has(k)) continue; seen.add(k); }
         for (let p = 0; p <= seq.length; p++) {
           let v = cost(pb, seq, s, c, p);
           if (v === Infinity) continue;
           v -= costs[ri];
+          if (!seq.length && pb.P.balW) v += (2 * (load[s.tech] || 0) + 1) * pb.P.balW;
           if (noise) v *= 1 + (r() - .5) * noise;
           if (v < best) { best = v; br = ri; bp = p; }
         }
       }
       if (br < 0) { un.push(c); continue; }
+      if (!routes[br].length && pb.P.balW) { const t = pb.slots[br].tech; load[t] = (load[t] || 0) + 1; }
       routes[br].splice(bp, 0, c);
       costs[br] = cost(pb, routes[br], pb.slots[br], -1, 0);
     }
     return un;
   }
-  const total = (pb, costs, un) => { let v = 0; for (const x of costs) v += x; for (const c of un) v += penalty(pb, c); return v; };
+  // balance: a small cost that grows with the square of each technician's working days
+const total = (pb, costs, un, routes) => {
+    let v = 0; for (const x of costs) v += x; for (const c of un) v += penalty(pb, c);
+    if (routes && pb.P.balW) { const d = {}; routes.forEach((s, ri) => { if (s.length) { const t = pb.slots[ri].tech; d[t] = (d[t] || 0) + 1; } }); for (const k in d) v += d[k] * d[k] * pb.P.balW; }
+    return v;
+  };
 
   /* ---------- optimiser: cheapest insertion + ruin & recreate local search + 2-opt ---------- */
   function optimize(pb, iters, seed) {
@@ -157,7 +167,7 @@ var BWS = (function () {
     const width = c => dayOk[c].reduce((a, b) => a + b, 0) * 1440 + (B[c] - A[c]);
     const sorters = [(x, y) => width(x) - width(y), (x, y) => (nodes[y].taps || 0) - (nodes[x].taps || 0), (x, y) => DB[y] - DB[x], null];
     let un = insertAll(pb, routes, costs, all.slice().sort(sorters[0]), r, 0);
-    let cur = total(pb, costs, un), best = { routes: routes.map(a => a.slice()), un: un.slice(), v: cur };
+    let cur = total(pb, costs, un, routes), best = { routes: routes.map(a => a.slice()), un: un.slice(), v: cur };
     const T0 = cur * .004;
     for (let it = 0; it < iters && N; it++) {
       const nr = routes.map(a => a.slice()), nc = Float64Array.from(costs);
@@ -180,7 +190,7 @@ var BWS = (function () {
       const list = Array.from(removed), so = sorters[Math.floor(r() * sorters.length)];
       if (so) list.sort(so); else for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
       const nu = insertAll(pb, nr, nc, list, r, r() < .5 ? .15 : 0);
-      const v = total(pb, nc, nu), temp = T0 * (1 - it / iters);
+      const v = total(pb, nc, nu, nr), temp = T0 * (1 - it / iters);
       if (v < cur - 1e-9 || (temp > 0 && r() < Math.exp((cur - v) / temp))) {
         routes = nr; costs = nc; un = nu; cur = v;
         if (v < best.v - 1e-9) best = { routes: routes.map(a => a.slice()), un: un.slice(), v };
@@ -227,12 +237,12 @@ var BWS = (function () {
   }
   function report(pb, sol) {
     const P = pb.P, R = [], perTech = {};
-    let km = 0, travel = 0, svc = 0, wait = 0, late = 0, served = 0, taps = 0, night = 0;
+    let km = 0, travel = 0, svc = 0, wait = 0, late = 0, served = 0, taps = 0, night = 0, offD = 0, offN = 0;
     sol.routes.forEach((seq, ri) => {
       if (!seq.length) return;
       const s = pb.slots[ri], d = detail(pb, seq, s);
       km += d.km; travel += d.travel; wait += d.wait; late += d.late;
-      let sv = 0; seq.forEach(c => { sv += pb.S[c]; served++; taps += pb.nodes[c].taps || 0; if (s.night) night++; });
+      let sv = 0; seq.forEach(c => { if (pb.TG[c] > 0) { offD += Math.abs(s.date - pb.TG[c]); offN++; } sv += pb.S[c]; served++; taps += pb.nodes[c].taps || 0; if (s.night) night++; });
       svc += sv;
       const pt = perTech[s.tech] = perTech[s.tech] || { days: 0, hours: 0, km: 0 };
       pt.days++; pt.hours += (d.end - d.depart) / 60; pt.km += d.km;
@@ -245,7 +255,7 @@ var BWS = (function () {
       notDue: pb.notDue,
       days: pb.days.map(dstr), slots: pb.slots.length,
       m: { km, fuel: fuelL * P.fuelPrice, fuelL, travelH: travel / 60, svcH: svc / 60, waitH: wait / 60, lateMin: late, used: R.length, served, taps, night,
-        perDay: R.length ? served / R.length : 0, kmPerAcc: served ? km / served : 0, due: pb.n - 1, unserved: sol.un.length }
+        perDay: R.length ? served / R.length : 0, kmPerAcc: served ? km / served : 0, due: pb.n - 1, unserved: sol.un.length, daysOff: offN ? offD / offN : 0 }
     };
   }
 

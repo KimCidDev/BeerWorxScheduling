@@ -79,6 +79,7 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
     <div class="row"><span>From</span><input type="date" id="from" value="2027-01-01"></div>
     <div class="row"><span>To</span><input type="date" id="to" value="2027-01-31"></div>
     <div class="row"><span>Holidays (no work)</span><input type="text" id="holidays" value="2027-01-01" aria-label="Holidays, comma separated" style="width:150px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);font-size:15px"></div>
+    <div class="row"><span>Stay near the monthly date ($ per day off)</span><input type="number" id="dayPen" min="0" max="50" step="1" value="3"></div>
     <div class="row"><span>Include Saturdays</span><input type="checkbox" id="sat" style="width:22px;height:22px"></div>
     <div class="row"><span>Break (min)</span><input type="number" id="pause" min="0" max="90" step="5" value="30"></div>
     <div class="row"><span>Keep free for service calls (min/day)</span><input type="number" id="reserve" min="0" max="240" step="15" value="30"></div>
@@ -201,7 +202,8 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
 .sc .cur .f{background:var(--ink)}
 .sc .n{text-align:right;font-variant-numeric:tabular-nums}
 .list{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:6px;font-size:14px}
-.list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;border-top:1px solid var(--line);padding-top:6px}
+.list li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:8px;border-top:1px solid var(--line);padding-top:6px}
+@media(max-width:600px){.list li{grid-template-columns:minmax(0,1fr)}.list li>span:last-child{text-align:start!important;max-width:none!important}}
 .wl{display:grid;gap:8px;margin-top:6px}
 .wl .r{display:grid;grid-template-columns:90px minmax(0,1fr) 150px;gap:8px;align-items:center;font-size:13px}
 .wl .tr{height:16px;background:var(--panel);border-radius:4px;overflow:hidden}
@@ -257,7 +259,8 @@ details.tbl summary{cursor:pointer;font-weight:600}
     <p>If the project goes ahead, this engine is swapped for Google OR-Tools with real road distances; data, settings and screens stay the same.</p></div>
   <div><h3>Rules the planner follows</h3>
     <ul>
-      <li>An account can only be visited between 3 and 6 weeks after its last visit (7–10 weeks for every-two-months accounts). Not skipping a month keeps all 12 cleanings a year.</li>
+      <li>An account can only be visited between 3 and 6 weeks after its last visit (7–10 weeks for every-two-months accounts), and the planner keeps it close to its monthly date — about a month after the last visit — so the cycle doesn't drift. Not skipping a month keeps all 12 cleanings a year.</li>
+      <li>The 100 accounts are a sample of the book, so days look lighter than real ones; the full account list fills them.</li>
       <li>Keyed accounts are wildcards: any time of day, including night blocks.</li>
       <li>Other accounts start within their window: opening time, fixed start, or afternoon only. Windows come from recorded start times.</li>
       <li>Every route leaves from and returns to the base. Breaks shorten shifts over five hours, and each day keeps a buffer for service calls.</li>
@@ -412,12 +415,12 @@ $('accFile').addEventListener('change', async e => {
 function params() {
   const n = id => +$(id).value;
   return {
-    from: $('from').value || '2027-01-01', to: $('to').value || '2027-01-31', holidays: ($('holidays').value.match(/\d{4}-\d\d-\d\d/g) || []), ignoreDue: !!actual, sat: $('sat').checked, pause: n('pause'), reserve: n('reserve'),
+    from: $('from').value || '2027-01-01', to: $('to').value || '2027-01-31', holidays: ($('holidays').value.match(/\d{4}-\d\d-\d\d/g) || []), ignoreDue: !!actual, sat: $('sat').checked, pause: n('pause'), reserve: n('reserve'), dayPen: n('dayPen'),
     svcBase: n('svcBase'), svcPerTap: Math.max(.5, n('svcPerTap')), useRecorded: $('useRecorded').checked, prioW: n('prioW'),
     roadFactor: Math.max(1, n('roadFactor')), vUrban: Math.max(10, n('vUrban')), vHwy: Math.max(20, n('vHwy')),
     lPer100: n('lPer100'), fuelPrice: n('fuelPrice'), hourCost: n('hourCost'), returnBase: $('returnBase').checked, converge: $('converge').checked,
     keyMode: document.querySelector('input[name=km]:checked').value, earlyDays: Math.max(1, n('earlyDays') || 5),
-    hardWin: document.querySelector('input[name=wm]:checked').value === 'hard', latePen: n('latePen'), iters: 5000
+    hardWin: document.querySelector('input[name=wm]:checked').value === 'hard', latePen: n('latePen'), balW: 4, iters: 5000
   };
 }
 function scenarios(P) {
@@ -426,6 +429,7 @@ function scenarios(P) {
   for (const k in km) if (k !== P.keyMode) L.push({ key: km[k], params: { keyMode: k } });
   L.push({ key: P.converge ? 'Free routing (no start-far rule)' : 'Start far, work back to base', params: { converge: !P.converge } });
   if (rules.some(r => r.on && r.type === 'extra')) L.push({ key: 'Without extra / night blocks', noNight: true, params: {} });
+  if (P.dayPen > 0) L.push({ key: 'Any date in the 3–6 week window', params: { dayPen: 0 } });
   if (P.hardWin) L.push({ key: 'Windows as preferences', params: { hardWin: false } });
   return L;
 }
@@ -530,7 +534,7 @@ function show() {
     ['Km driven', fmt(m.km), `${fmt(m.kmPerAcc, 1)} km per account`],
     ['Fuel', money(m.fuel), `${fmt(m.fuelL)} L`],
     ['Driving vs service', `${fmt(m.travelH, 0)} h`, `vs ${fmt(m.svcH, 0)} h on site`],
-    ['Waiting', `${fmt(m.waitH, 1)} h`, m.night ? `${m.night} night visits` : 'for accounts to open']
+    ['On the monthly date', `±${fmt(m.daysOff, 1)} d`, `average days from the ideal date · ${fmt(m.waitH, 1)} h waiting`]
   ];
   $('kpis').innerHTML = tiles.map(([l, v, b]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="b">${b}</div></div>`).join('');
   $('daySel').innerHTML = `<option value="">All days</option>` + days.map(d => { const r = plan.routes.filter(x => x.date === d); return `<option value="${d}" ${d === dayF ? 'selected' : ''}>${dlabel(d)} — ${r.length} route${r.length === 1 ? '' : 's'}</option>`; }).join('');
@@ -539,20 +543,26 @@ function show() {
   if (!plan.routes.some(r => sel && r.tech === sel.tech && r.date === sel.date && r.night === sel.night)) sel = plan.routes[0] ? { tech: plan.routes[0].tech, date: plan.routes[0].date, night: plan.routes[0].night } : null;
   renderSched(); draw(true);
 }
+const SCEN_HELP = {
+  'Current settings': 'The plan shown on this page.',
+  'Keyed as wildcards': 'Keyed accounts at any time of day, fitted where they cost least.',
+  'Keyed early in the period': 'All keyed accounts in the first working days. Accounts not due yet by then (3-week minimum) cannot be pulled forward.',
+  'Keyed as normal accounts': 'Keyed accounts only at their usual recorded start times.',
+  'Start far, work back to base': 'Each route starts at its farthest account and heads home.',
+  'Free routing (no start-far rule)': 'No rule on the order of stops.',
+  'Without extra / night blocks': 'Ignores the extra and night blocks in the availability rules.',
+  'Any date in the 3–6 week window': 'Visits can move anywhere in the allowed window, not near the monthly date.',
+  'Windows as preferences': 'Allows late arrivals, with the late penalty.'
+};
 function renderScen(done) {
   if (!planned) return;
   const cur = { key: 'Current settings', m: planned.m, unserved: planned.m.unserved, cur: true };
   const rows = [cur].concat(scen.order.map(k => scen[k] ? { key: k, m: scen[k].m, unserved: scen[k].unserved } : { key: k }));
-  const metrics = [['Km driven', 'km', v => fmt(v) + ' km'], ['Technician-days', 'used', v => fmt(v)], ['Driving hours', 'travelH', v => fmt(v, 1) + ' h'], ['Not scheduled', 'unserved', v => fmt(v)]];
-  $('scen').innerHTML = metrics.map(([l, k, f]) => {
-    const vals = rows.filter(r => r.m).map(r => k === 'unserved' ? r.unserved : r.m[k]), mx = Math.max(1e-9, ...vals);
-    return `<div><div class="h"><span>${l}</span></div>${rows.map(r => {
-      if (!r.m) return `<div class="r"><span>${esc(r.key)}</span><span class="small mut">calculating…</span><span></span></div>`;
-      const v = k === 'unserved' ? r.unserved : r.m[k], d = cur.m && !r.cur ? (k === 'unserved' ? v - cur.unserved : cur.m[k] ? (v - cur.m[k]) / cur.m[k] * 100 : 0) : null;
-      const dd = d == null ? '' : k === 'unserved' ? (d ? ` <span class="${d > 0 ? 'bad' : 'good'}">${d > 0 ? '+' : ''}${d}</span>` : '') : Math.abs(d) >= .5 ? ` <span class="${d > 0 ? 'bad' : 'good'}">${d > 0 ? '+' : '−'}${fmt(Math.abs(d))}%</span>` : '';
-      return `<div class="r ${r.cur ? 'cur' : ''}"><span>${esc(r.key)}</span><div class="tr"><div class="f" style="width:${v / mx * 100}%"></div></div><span class="n">${f(v)}${dd}</span></div>`;
-    }).join('')}</div>`;
-  }).join('');
+  const cell = (v, base, f, abs) => { if (base == null) return f(v); const d = abs ? v - base : base ? (v - base) / base * 100 : 0; const t = abs ? (d ? (d > 0 ? '+' : '') + d : '') : Math.abs(d) >= .5 ? (d > 0 ? '+' : '−') + fmt(Math.abs(d)) + '%' : ''; return f(v) + (t ? `<br><span class="small ${d > 0 ? 'bad' : 'good'}">${t}</span>` : ''); };
+  $('scen').innerHTML = `<div class="scroll"><table class="ctab"><thead><tr><th>Scenario</th><th>Km</th><th>Tech-days</th><th>Driving</th><th>Not placed</th></tr></thead><tbody>${rows.map(r => {
+    const b = r.cur ? null : cur;
+    return `<tr${r.cur ? ' style="font-weight:600"' : ''}><td>${esc(r.key)}<br><span class="small mut" style="font-weight:400">${esc(SCEN_HELP[r.key] || '')}</span></td>${r.m ? `<td class="n">${cell(r.m.km, b && b.m.km, v => fmt(v))}</td><td class="n">${cell(r.m.used, b && b.m.used, v => fmt(v))}</td><td class="n">${cell(r.m.travelH, b && b.m.travelH, v => fmt(v, 1) + ' h')}</td><td class="n">${cell(r.unserved, b && b.unserved, v => fmt(v), true)}</td>` : '<td colspan="4" class="mut small">calculating…</td>'}</tr>`;
+  }).join('')}</tbody></table></div>`;
 }
 function renderWorkload() {
   const pt = plan.perTech, mx = Math.max(1, ...Object.values(pt).map(x => x.hours));
@@ -689,7 +699,7 @@ document.querySelectorAll('aside fieldset input:not([data-t]):not([type=file]), 
 $('reset').addEventListener('click', () => {
   techs = DEF_TECHS.map(t => ({ ...t })); rules = DEF_RULES.map(r => ({ ...r })); accounts = DEFAULT_ACCOUNTS; byId = new Map(accounts.map(a => [a.id, a]));
   store.set('techs', null); store.set('rules', null);
-  const v = { from: '2027-01-01', to: '2027-01-31', holidays: '2027-01-01', pause: 30, reserve: 30, earlyDays: 5, latePen: 1.5, svcBase: 35, svcPerTap: 5.5, prioW: 1, roadFactor: 1.35, vUrban: 35, vHwy: 90, lPer100: 13.5, fuelPrice: 1.45, hourCost: 35 };
+  const v = { from: '2027-01-01', to: '2027-01-31', holidays: '2027-01-01', dayPen: 3, pause: 30, reserve: 30, earlyDays: 5, latePen: 1.5, svcBase: 35, svcPerTap: 5.5, prioW: 1, roadFactor: 1.35, vUrban: 35, vHwy: 90, lPer100: 13.5, fuelPrice: 1.45, hourCost: 35 };
   for (const k in v) $(k).value = v[k];
   ['sat', 'converge'].forEach(id => $(id).checked = false); ['useRecorded', 'returnBase'].forEach(id => $(id).checked = true);
   document.querySelector('input[name=km][value=wildcard]').checked = true; document.querySelector('input[name=wm][value=hard]').checked = true;
