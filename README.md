@@ -1,16 +1,17 @@
-# Beerworx — prova de conceito de roteirização
+# Beerworx route planner — proof of concept
 
-Demonstração no navegador (JavaScript puro, sem instalação) de rotas diárias de manutenção de linhas de chopp montadas por algoritmo, comparadas com o método manual atual simulado.
+Runs entirely in the browser (plain JavaScript, nothing to install). Builds a month of daily draught-line maintenance routes for the field team and shows them on a map, as a technician-by-day schedule and as what-if scenarios.
 
-- 100 clientes **sintéticos** em Calgary e cidades vizinhas (nenhum dado real de cliente).
-- Problema tratado como VRPTW: vários técnicos, vários dias, janelas de horário, tempo de serviço por torneira, contas com chave.
-- Motor: inserção de menor custo + busca local ruin & recreate + 2-opt, rodando num Web Worker.
-- Comparativo: km, combustível, horas ao volante, espera, contas por técnico-dia, contas órfãs, e a variante "convergir para a base".
+- **Problem:** vehicle routing with time windows (VRPTW) — several technicians, many days, a start window per account, service time per visit, 3–6 week visit gaps.
+- **Accounts:** each has a time rule — wildcard (keyed, any time incl. night blocks), opening window, fixed start, or afternoon only — plus taps, service time, closed days and last visit.
+- **Availability:** default shift per technician plus rules (day off, starts after, ends before, extra/night block), added on screen or imported as CSV.
+- **Engine:** cheapest insertion + ruin & recreate local search + 2-opt, in a Web Worker.
 
-## Arquivos
-- `index.html` — página publicada no GitHub Pages (gerada).
-- `solver.js` — o motor, isolado atrás de `BW.solveAll({data, params}) → {baseline, opt, conv}`. Na fase Python/OR-Tools só ele é trocado.
-- `dev/page.html` — fonte da página; `node dev/build.js` gera o `index.html`.
-- `dev/test.js` — roda o motor em Node com vários cenários: `node dev/test.js`.
+## Data
+The public page ships **fictional accounts**: invented names and shifted locations that follow the patterns of real keyed routes. Real client data is never committed (see `.gitignore`). To use the real list, open the page and load the CSV under **Accounts** — it stays in the browser.
 
-Mapa: Leaflet + CARTO/OpenStreetMap (gratuito, sem chave).
+## Files
+- `index.html` — the published page (generated).
+- `solver.js` — the engine, behind `BWS.solve({accounts, techs, rules, params})`. Moving to Python + OR-Tools replaces only this.
+- `dev/page.html` — page source; `node dev/build.js` regenerates `index.html`.
+- `dev/accounts.public.json` — the fictional accounts. `dev/test.js` runs the engine in Node.

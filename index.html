@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Beerworx — roteirização de manutenção</title>
-<meta name="claude:search" content="Prova de conceito de roteirização para manutenção de linhas de chopp em Calgary: 100 clientes sintéticos, quatro técnicos, janelas de horário e contas com chave. Ajuste parâmetros à esquerda e veja rotas otimizadas no mapa, comparadas ao método manual simulado em km, combustível e horas. Planejador de rotas VRPTW, escala de técnicos, otimização logística.">
+<title>Beerworx route planner</title>
+<meta name="claude:search" content="Proof-of-concept route planner for draught-line maintenance in Calgary: 100 accounts, four technicians, account time windows, keyed wildcard accounts and technician availability rules. Set the planning period and constraints on the left and get a month of optimised daily routes on a map, a technician-by-day schedule and what-if scenarios. Vehicle routing with time windows (VRPTW), field service scheduler.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&family=Inter:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
@@ -15,10 +15,11 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
 h1,h2,h3{font-family:Literata,Georgia,serif;font-weight:600;line-height:1.1;margin:0}
 h2{font-size:24px;margin-bottom:10px}
-.wrap{max-width:1400px;margin:0 auto;padding:0 18px}
-.mut{color:var(--mut)}.small{font-size:13px}
+.wrap{max-width:1440px;margin:0 auto;padding:0 18px}
+.mut{color:var(--mut)}.small{font-size:13px}.good{color:var(--ok)}.bad{color:var(--red)}
 .scroll{overflow-x:auto}
-button,input,select{font:inherit;color:inherit}
+button,input,select,textarea{font:inherit;color:inherit}
+input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -27,169 +28,205 @@ button,input,select{font:inherit;color:inherit}
 <style>
 header{border-bottom:1px solid var(--line);padding:22px 0 18px}
 header h1{font-size:clamp(28px,4vw,44px)}
-header p{margin:8px 0 0;max-width:72ch;color:var(--mut)}
-.tag{display:inline-block;font-size:13px;padding:2px 9px;border-radius:99px;background:var(--panel);border:1px solid var(--line);margin-top:10px}
+header p{margin:8px 0 0;max-width:80ch;color:var(--mut)}
+.tag{display:inline-block;font-size:13px;padding:2px 9px;border-radius:99px;background:var(--panel);border:1px solid var(--line);margin:10px 6px 0 0}
 </style>
 <header><div class="wrap">
-  <h1 id="headline">Rotas de manutenção montadas por algoritmo</h1>
-  <p id="subline">Mesmos 100 clientes, mesma equipe, mesmo ciclo: o método atual de escala simulado ao lado das rotas otimizadas. Mude qualquer parâmetro à esquerda e tudo é recalculado.</p>
-  <span class="tag">Dados sintéticos — nenhum cliente real. Base: Beer Worx Inc., 1259 Highfield Cres SE.</span>
+  <h1 id="headline">Daily maintenance routes, built by an algorithm</h1>
+  <p id="subline">One planning period, the accounts that fall due in it, the team's real availability. Change any setting on the left and the whole plan is rebuilt.</p>
+  <span class="tag" id="dataTag"></span>
+  <span class="tag">Base: Beer Worx Inc., 1259 Highfield Cres SE</span>
 </div></header>
 
 <style>
-.grid{display:grid;grid-template-columns:330px minmax(0,1fr);gap:22px;padding-top:18px;padding-bottom:40px}
-@media(max-width:980px){.grid{grid-template-columns:minmax(0,1fr)}aside{order:2}}
+.grid{display:grid;grid-template-columns:350px minmax(0,1fr);gap:22px;padding-top:18px;padding-bottom:40px}
+@media(max-width:1000px){.grid{grid-template-columns:minmax(0,1fr)}aside{order:2}}
 aside{align-self:start;position:sticky;top:10px;max-height:calc(100vh - 20px);overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
-@media(max-width:980px){aside{position:static;max-height:none}}
+@media(max-width:1000px){aside{position:static;max-height:none}}
 fieldset{border:0;border-bottom:1px solid var(--line);margin:0;padding:12px 14px}
-legend{font-weight:600;font-size:14px;padding:0;margin-bottom:6px;float:left;width:100%}
+legend{font-weight:600;font-size:15px;padding:0;margin-bottom:6px;float:left;width:100%}
 fieldset>*:nth-child(2){clear:both}
 .row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:5px 0;font-size:14px}
-.row input[type=number]{width:82px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);font-size:16px}
-.row select{padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);max-width:180px;font-size:15px}
-input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-.tech{border:1px solid var(--line);border-radius:9px;padding:7px 8px;margin:6px 0;background:var(--bg)}
-.tech .top{display:flex;align-items:center;gap:7px}
-.tech .dot{width:12px;height:12px;border-radius:50%;flex:none}
-.tech input[type=text]{flex:1;border:0;background:transparent;font-weight:600;font-size:16px;padding:4px 0}
-.tech input[type=time]{border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:3px 5px;font-size:15px}
-.tech .hrs{display:flex;gap:6px;align-items:center;font-size:13px;margin:4px 0;flex-wrap:wrap}
-.days{display:flex;flex-wrap:wrap;gap:4px}
-.days button{min-width:34px;height:30px;border-radius:6px;border:1px solid var(--line);background:var(--panel);font-size:13px;cursor:pointer}
-.days button[aria-pressed=true]{background:var(--blue);color:#fff;border-color:var(--blue)}
+.row input[type=number],.row input[type=date],.row select{padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);font-size:16px}
+.row input[type=number]{width:84px}
+.tech{display:grid;grid-template-columns:22px 12px minmax(0,1fr);gap:7px;align-items:center;border:1px solid var(--line);border-radius:9px;padding:6px 8px;margin:6px 0;background:var(--bg)}
+.tech .dot{width:12px;height:12px;border-radius:50%}
+.tech input[type=text]{border:0;background:transparent;font-weight:600;font-size:16px;padding:3px 0;width:100%}
+.tech .hrs{grid-column:1/-1;display:flex;gap:6px;align-items:center;font-size:13px;padding-left:41px}
+.tech input[type=time]{border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:3px 4px;font-size:15px;width:118px}
 .seg{display:grid;gap:4px;margin-top:4px}
 .seg label{display:flex;gap:8px;align-items:flex-start;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:14px;cursor:pointer}
 .seg label:has(input:checked){border-color:var(--blue);box-shadow:inset 3px 0 0 var(--blue)}
 .seg small{display:block;color:var(--mut);font-size:13px}
-.btn{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:8px 12px;cursor:pointer;min-height:40px}
+.btn{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:8px 12px;cursor:pointer;min-height:40px;font-size:14px}
 .btn.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+.rules{list-style:none;margin:6px 0;padding:0;display:grid;gap:5px}
+.rules li{display:grid;grid-template-columns:22px minmax(0,1fr) 34px;gap:6px;align-items:start;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:13px}
+.rules li b{font-size:14px}
+.rules button{border:0;background:none;cursor:pointer;color:var(--mut);font-size:18px;min-height:30px}
+.addrule{display:grid;gap:6px;background:var(--bg);border:1px dashed var(--line);border-radius:8px;padding:8px;margin-top:6px}
+.addrule .r2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.addrule select,.addrule input{padding:6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);font-size:15px;width:100%}
+.wd{display:flex;flex-wrap:wrap;gap:3px}
+.wd button{min-width:38px;height:30px;border-radius:6px;border:1px solid var(--line);background:var(--panel);font-size:12px;cursor:pointer}
+.wd button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
+textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font:13px/1.4 ui-monospace,Menlo,monospace;padding:6px}
+.msg{font-size:13px;margin-top:4px}
 </style>
 <div class="wrap grid">
-<aside aria-label="Parâmetros">
-  <fieldset><legend>Equipe e jornada</legend>
-    <div class="row"><span>Dias úteis no ciclo</span><input type="number" id="days" min="2" max="10" value="5"></div>
-    <div class="row"><span>Pausa (min)</span><input type="number" id="pause" min="0" max="90" step="5" value="30"></div>
+<aside aria-label="Settings">
+  <fieldset><legend>Planning period</legend>
+    <div class="row"><span>From</span><input type="date" id="from" value="2027-01-04"></div>
+    <div class="row"><span>To</span><input type="date" id="to" value="2027-01-29"></div>
+    <div class="row"><span>Include Saturdays</span><input type="checkbox" id="sat" style="width:22px;height:22px"></div>
+    <div class="row"><span>Break (min)</span><input type="number" id="pause" min="0" max="90" step="5" value="30"></div>
+    <div class="row"><span>Keep free for service calls (min/day)</span><input type="number" id="reserve" min="0" max="240" step="15" value="30"></div>
+  </fieldset>
+  <fieldset><legend>Team — default shift</legend>
     <div id="techs"></div>
   </fieldset>
-  <fieldset><legend>Contas com chave</legend>
-    <div class="seg" id="keyMode">
-      <label><input type="radio" name="km" value="flex" checked><span>Preenchimento flexível<small>Sem horário: o algoritmo encaixa cedo, antes da abertura, ou em buracos da rota.</small></span></label>
-      <label><input type="radio" name="km" value="early"><span>Antecipar no início do ciclo<small>Todas feitas nos primeiros <input type="number" id="keyDays" min="1" max="5" value="2" style="width:46px;padding:2px 4px;border:1px solid var(--line);border-radius:5px;background:var(--bg)"> dias; o resto é re-otimizado.</small></span></label>
-      <label><input type="radio" name="km" value="normal"><span>Conta normal<small>Ignora a chave: respeita o horário de funcionamento.</small></span></label>
+  <fieldset><legend>Availability rules</legend>
+    <p class="small mut" style="margin:0">Exceptions to the default shift: days off, late starts, early finishes, extra blocks. An extra block from 6 pm on is a night block: keyed accounts only.</p>
+    <ul class="rules" id="rules"></ul>
+    <details id="addBox"><summary class="small" style="cursor:pointer;font-weight:600">Add a rule</summary>
+      <div class="addrule">
+        <div class="r2"><select id="rTech" aria-label="Technician"></select>
+          <select id="rType" aria-label="Rule type"><option value="start_after">Starts after</option><option value="end_before">Ends before</option><option value="off">Day off</option><option value="extra">Extra block</option></select></div>
+        <div class="r2"><label class="small">From<input type="date" id="rFrom" value="2027-01-04"></label><label class="small">To<input type="date" id="rTo" value="2027-01-29"></label></div>
+        <div class="wd" id="rDays"></div>
+        <div class="r2"><label class="small">Time<input type="time" id="rStart" value="08:00"></label><label class="small">Until (extra block)<input type="time" id="rEnd" value="23:30"></label></div>
+        <input type="text" id="rNote" placeholder="Note (optional)" aria-label="Note">
+        <button class="btn pri" type="button" id="rAdd">Add rule</button>
+      </div>
+    </details>
+    <details><summary class="small" style="cursor:pointer;font-weight:600;margin-top:6px">Import availability (CSV)</summary>
+      <p class="small mut" style="margin:6px 0">Columns: tech, from, to, weekdays, type, start, end, note. Type is off, start_after, end_before or extra. Weekdays like Mon;Wed or blank for every day.</p>
+      <input type="file" id="availFile" accept=".csv,text/csv" aria-label="Availability CSV file">
+      <textarea id="availText" aria-label="Paste availability CSV"></textarea>
+      <div class="row"><button class="btn" type="button" id="availTpl">Insert template</button><button class="btn pri" type="button" id="availImport">Import</button></div>
+      <div class="msg" id="availMsg"></div>
+    </details>
+  </fieldset>
+  <fieldset><legend>Keyed accounts</legend>
+    <div class="seg">
+      <label><input type="radio" name="km" value="wildcard" checked><span>Wildcards<small>No time limit: the planner fits them early, before opening, into gaps, or into night blocks.</small></span></label>
+      <label><input type="radio" name="km" value="early"><span>Early in the period<small>All done in the first <input type="number" id="earlyDays" min="1" max="15" value="5" style="width:50px;padding:2px 4px;border:1px solid var(--line);border-radius:5px;background:var(--bg)"> working days, still as wildcards.</small></span></label>
+      <label><input type="radio" name="km" value="normal"><span>Normal accounts<small>Ignore the key: use the recorded start times.</small></span></label>
     </div>
   </fieldset>
-  <fieldset><legend>Janelas de horário</legend>
-    <div class="seg" id="winMode">
-      <label><input type="radio" name="wm" value="hard" checked><span>Restrição dura<small>Nunca chega fora da janela do cliente.</small></span></label>
-      <label><input type="radio" name="wm" value="soft"><span>Preferência com multa<small>Pode atrasar, pagando a multa por minuto abaixo.</small></span></label>
+  <fieldset><legend>Account time windows</legend>
+    <div class="seg">
+      <label><input type="radio" name="wm" value="hard" checked><span>Hard limit<small>Never arrives outside an account's window.</small></span></label>
+      <label><input type="radio" name="wm" value="soft"><span>Preference with a penalty<small>May arrive late, at the cost per minute below.</small></span></label>
     </div>
-    <div class="row"><span>Multa por minuto de atraso ($)</span><input type="number" id="latePen" min="0" step="0.5" value="1.5"></div>
+    <div class="row"><span>Late penalty ($/min)</span><input type="number" id="latePen" min="0" step="0.5" value="1.5"></div>
   </fieldset>
-  <fieldset><legend>Serviço</legend>
-    <div class="row"><span>Minutos fixos por visita</span><input type="number" id="svcBase" min="0" max="60" value="15"></div>
-    <div class="row"><span>Minutos por torneira</span><input type="number" id="svcPerTap" min="1" max="15" step="0.5" value="4"></div>
-    <div class="row"><span>Peso de prioridade por torneira</span><input type="number" id="prioW" min="0" max="5" step="0.5" value="1"></div>
+  <fieldset><legend>Service time</legend>
+    <div class="row"><span>Use recorded average times</span><input type="checkbox" id="useRecorded" checked style="width:22px;height:22px"></div>
+    <div class="row"><span>Otherwise: fixed minutes</span><input type="number" id="svcBase" min="0" max="90" value="35"></div>
+    <div class="row"><span>+ minutes per tap</span><input type="number" id="svcPerTap" min="1" max="15" step="0.5" value="5.5"></div>
+    <div class="row"><span>Priority weight per tap</span><input type="number" id="prioW" min="0" max="5" step="0.5" value="1"></div>
   </fieldset>
-  <fieldset><legend>Deslocamento e custo</legend>
-    <div class="row"><span>Fator viário (× linha reta)</span><input type="number" id="roadFactor" min="1" max="2" step="0.05" value="1.35"></div>
-    <div class="row"><span>Velocidade urbana (km/h)</span><input type="number" id="vUrban" min="15" max="70" value="35"></div>
-    <div class="row"><span>Velocidade rodovia (km/h)</span><input type="number" id="vHwy" min="40" max="110" value="85"></div>
-    <div class="row"><span>Consumo (L/100 km)</span><input type="number" id="lPer100" min="5" max="30" step="0.5" value="13.5"></div>
-    <div class="row"><span>Preço do litro ($)</span><input type="number" id="fuelPrice" min="0.5" max="3" step="0.05" value="1.45"></div>
-    <div class="row"><span>Custo hora técnico ($)</span><input type="number" id="hourCost" min="0" max="120" value="35"></div>
-    <div class="row"><span>Retorno obrigatório à base</span><input type="checkbox" id="returnBase" checked style="width:22px;height:22px"></div>
+  <fieldset><legend>Travel and cost</legend>
+    <div class="row"><span>Road factor (× straight line)</span><input type="number" id="roadFactor" min="1" max="2" step="0.05" value="1.35"></div>
+    <div class="row"><span>City speed (km/h)</span><input type="number" id="vUrban" min="15" max="70" value="35"></div>
+    <div class="row"><span>Highway speed (km/h)</span><input type="number" id="vHwy" min="40" max="110" value="90"></div>
+    <div class="row"><span>Fuel use (L/100 km)</span><input type="number" id="lPer100" min="5" max="30" step="0.5" value="13.5"></div>
+    <div class="row"><span>Fuel price ($/L)</span><input type="number" id="fuelPrice" min="0.5" max="3" step="0.05" value="1.45"></div>
+    <div class="row"><span>Technician cost ($/h)</span><input type="number" id="hourCost" min="0" max="120" value="35"></div>
+    <div class="row"><span>Return to base every day</span><input type="checkbox" id="returnBase" checked style="width:22px;height:22px"></div>
+    <div class="row"><span>Start far, work back to base</span><input type="checkbox" id="converge" style="width:22px;height:22px"></div>
   </fieldset>
-  <fieldset><legend>Simulação do método atual</legend>
-    <div class="row"><span>Ordem dentro da região</span><select id="baseOrder"><option value="size">Maior primeiro</option><option value="near">Maior primeiro + proximidade</option></select></div>
-    <p class="small mut" style="margin:6px 0 0">Um técnico por região por dia, contas grandes primeiro, sobra de jornada vai para a região vizinha. "Proximidade" é a versão mais generosa do método manual.</p>
-  </fieldset>
-  <fieldset style="border:0"><legend>Dados sintéticos</legend>
-    <div class="row"><span>Semente</span><input type="number" id="seed" min="1" max="9999" value="7"></div>
-    <div class="row"><button class="btn" id="reseed" type="button">Sortear outros 100 clientes</button><button class="btn" id="reset" type="button">Restaurar padrão</button></div>
+  <fieldset style="border:0"><legend>Accounts</legend>
+    <p class="small mut" style="margin:0 0 6px">Load a CSV of accounts (for example, the full book with real addresses) to replace the 100 in the demo. Copy the current list to see the format.</p>
+    <input type="file" id="accFile" accept=".csv,text/csv" aria-label="Accounts CSV file">
+    <div class="row"><button class="btn" type="button" id="accCopy">Copy accounts CSV</button><button class="btn" type="button" id="reset">Reset everything</button></div>
+    <div class="msg" id="accMsg"></div>
   </fieldset>
 </aside>
 
 <main>
 <style>
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
 .kpi{border:1px solid var(--line);border-radius:12px;padding:12px 14px}
 .kpi .l{font-size:13px;color:var(--mut)}
 .kpi .v{font-family:Literata,serif;font-size:30px;font-weight:600;line-height:1.1;margin-top:2px;color:var(--blue)}
 .kpi .b{font-size:13px;color:var(--mut)}
-.kpi .d{font-size:13px;font-weight:600}
-.good{color:var(--ok)}.bad{color:var(--red)}
 #status{font-size:13px;color:var(--mut);min-height:20px;margin:6px 0}
 </style>
-<section aria-label="Resultado">
+<section aria-label="Plan summary">
   <div class="kpis" id="kpis"></div>
-  <div id="status">Calculando…</div>
+  <div id="status">Building the plan…</div>
 </section>
 
 <style>
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:8px 0}
-.tabs{display:flex;flex-wrap:wrap;gap:4px}
-.tabs button{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:7px 11px;min-height:38px;cursor:pointer;font-size:14px}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.tabs button,.tabs select{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:7px 11px;min-height:40px;cursor:pointer;font-size:14px}
 .tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-#map{height:clamp(380px,60vh,620px);border-radius:12px;border:1px solid var(--line);background:#eef0f3}
+#map{height:clamp(380px,62vh,640px);border-radius:12px;border:1px solid var(--line);background:#eef0f3}
 .leaflet-container{font:13px Inter,system-ui,sans-serif}
 .lbl{font:600 12px Inter,sans-serif;color:#556;white-space:nowrap;text-shadow:0 0 3px #fff,0 0 3px #fff}
 .bw{background:#10131a;color:#fff;font:700 11px Inter,sans-serif;border-radius:5px;display:grid;place-items:center;border:2px solid #fff}
 .legend{display:flex;flex-wrap:wrap;gap:12px;font-size:13px;color:var(--mut);margin-top:8px}
 .legend i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:5px;vertical-align:-1px}
-#tilenote{font-size:13px;color:var(--mut);margin-top:4px}
 </style>
-<section aria-label="Mapa" style="margin-top:8px">
+<section aria-label="Map" style="margin-top:8px">
   <div class="bar">
-    <div class="tabs" id="viewTabs">
-      <button data-v="opt" aria-pressed="true">Otimizado</button>
-      <button data-v="baseline" aria-pressed="false">Método atual</button>
-      <button data-v="conv" aria-pressed="false">Otimizado convergindo à base</button>
-    </div>
-    <div class="tabs" id="dayTabs"></div>
+    <div class="tabs"><button type="button" id="dPrev" aria-label="Previous day">‹</button><select id="daySel" aria-label="Day shown"></select><button type="button" id="dNext" aria-label="Next day">›</button></div>
+    <div class="tabs" id="techFilter"></div>
   </div>
-  <div id="map" role="img" aria-label="Mapa das rotas"></div>
+  <div id="map" role="img" aria-label="Map of the routes"></div>
   <div class="legend" id="legend"></div>
-  <div id="tilenote"></div>
+  <div class="small mut" id="tilenote"></div>
 </section>
 
 <style>
-.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:22px;margin-top:28px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:22px;margin-top:28px}
 .card{border:1px solid var(--line);border-radius:12px;padding:16px}
-.cmp{display:grid;gap:12px}
-.cmp .t{font-size:14px;font-weight:600;display:flex;justify-content:space-between;gap:8px}
-.cmp .r{display:grid;grid-template-columns:86px minmax(0,1fr) 78px;gap:8px;align-items:center;font-size:13px;margin-top:3px}
-.cmp .tr{height:14px;background:var(--panel);border-radius:4px;overflow:hidden}
-.cmp .f{height:100%;border-radius:4px}
-.cmp .n{text-align:right;font-variant-numeric:tabular-nums}
-.big{font-family:Literata,serif;font-size:34px;font-weight:600;line-height:1.1}
-.orph{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:6px;font-size:14px}
-.orph li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;border-top:1px solid var(--line);padding-top:6px}
+.sc{display:grid;gap:10px;margin-top:6px}
+.sc .h{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:600}
+.sc .r{display:grid;grid-template-columns:minmax(120px,190px) minmax(0,1fr) 96px;gap:8px;align-items:center;font-size:13px;margin-top:3px}
+.sc .tr{height:14px;background:var(--panel);border-radius:4px;overflow:hidden}
+.sc .f{height:100%;border-radius:4px;background:var(--blue)}
+.sc .cur .f{background:var(--ink)}
+.sc .n{text-align:right;font-variant-numeric:tabular-nums}
+.list{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:6px;font-size:14px}
+.list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;border-top:1px solid var(--line);padding-top:6px}
+.wl{display:grid;gap:8px;margin-top:6px}
+.wl .r{display:grid;grid-template-columns:90px minmax(0,1fr) 150px;gap:8px;align-items:center;font-size:13px}
+.wl .tr{height:16px;background:var(--panel);border-radius:4px;overflow:hidden}
+.wl .f{height:100%}
 </style>
 <div class="two">
-  <section class="card"><h2>Método atual × otimizado</h2><div class="cmp" id="cmp"></div></section>
+  <section class="card"><h2>What if…</h2>
+    <p class="small mut" style="margin:0">Same accounts, same team and availability; one policy changed at a time. A comparison with the real schedule needs the routes actually driven in a past month — that comes next.</p>
+    <div class="sc" id="scen"></div></section>
   <div style="display:grid;gap:22px;align-content:start">
-    <section class="card" id="convCard"></section>
-    <section class="card" id="orphCard"></section>
+    <section class="card"><h2>Workload by technician</h2><div class="wl" id="workload"></div></section>
+    <section class="card" id="unCard"></section>
   </div>
 </div>
 
 <style>
-.sched{border-collapse:collapse;width:100%;font-size:13px;margin-top:6px}
-.sched th,.sched td{border:1px solid var(--line);padding:6px;text-align:left;vertical-align:top}
-.sched th{background:var(--panel);font-weight:600}
-.sched td button{all:unset;cursor:pointer;display:block;border-radius:6px;padding:4px 6px;width:100%;box-sizing:border-box}
+.sched{border-collapse:collapse;font-size:12px;margin-top:6px}
+.sched th,.sched td{border:1px solid var(--line);padding:4px;text-align:left;vertical-align:top;min-width:78px}
+.sched th{background:var(--panel);font-weight:600;white-space:nowrap}
+.sched td.off{background:repeating-linear-gradient(45deg,transparent 0 6px,var(--panel) 6px 12px);color:var(--mut)}
+.sched td button{all:unset;cursor:pointer;display:block;border-radius:6px;padding:3px 5px;margin:1px 0;box-sizing:border-box;width:100%}
 .sched td button:hover,.sched td button[aria-pressed=true]{background:var(--panel);outline:2px solid var(--blue)}
 .sched td button:focus-visible{outline:2px solid var(--blue)}
-.stops{margin:12px 0 0;padding:0;list-style:none;display:grid;gap:0}
-.stops li{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.nt{font-size:11px;background:#10131a;color:#fff;border-radius:4px;padding:0 4px;margin-left:3px}
+.stops{margin:12px 0 0;padding:0;list-style:none}
+.stops li{display:grid;grid-template-columns:120px minmax(0,1fr) auto;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
 .pill{font-size:12px;border:1px solid var(--line);border-radius:99px;padding:1px 7px;margin-left:4px;white-space:nowrap}
 .pill.k{border-color:var(--blue);color:var(--blue)}
 </style>
 <section style="margin-top:28px">
-  <h2 id="schedTitle">Escala do ciclo</h2>
-  <p class="small mut" style="margin:0">Cada célula é um técnico-dia: paradas, km e horário de volta. Toque para ver a rota parada a parada e destacá-la no mapa.</p>
+  <h2>Schedule</h2>
+  <p class="small mut" style="margin:0">One cell per technician per day: stops, km and finish time. Hatched cells: not available. Tap a route to see it stop by stop and highlight it on the map.</p>
   <div class="scroll"><table class="sched" id="sched"></table></div>
-  <div class="card" style="margin-top:14px"><h3 id="routeTitle" style="font-size:20px">Rota</h3><ol class="stops" id="stops"></ol></div>
+  <div class="card" style="margin-top:14px"><h3 id="routeTitle" style="font-size:20px">Route</h3><ol class="stops" id="stops"></ol></div>
 </section>
 
 <style>
@@ -197,50 +234,50 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .notes h3{font-size:19px;margin-bottom:6px}
 .notes p,.notes li{font-size:15px;max-width:70ch}
 .notes ul{padding-left:18px;margin:0}
-details{margin-top:24px;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
-summary{cursor:pointer;font-weight:600}
+details.tbl{margin-top:24px;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+details.tbl summary{cursor:pointer;font-weight:600}
 .ctab{border-collapse:collapse;width:100%;font-size:13px;margin-top:10px}
-.ctab th,.ctab td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left}
+.ctab th,.ctab td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left;vertical-align:top}
 .ctab td.n{text-align:right;font-variant-numeric:tabular-nums}
 </style>
 <section class="notes">
-  <div><h3>Como o algoritmo monta as rotas</h3>
-    <p>É um problema de roteirização com janelas de horário (VRPTW): vários técnicos, vários dias, horário por cliente, tempo de serviço proporcional às torneiras. O motor desta demonstração constrói as rotas por inserção de menor custo e depois as melhora milhares de vezes, desfazendo trechos e reconstruindo (busca local "ruin &amp; recreate" e 2-opt). O custo minimizado soma combustível, hora de técnico ao volante, espera, multas e contas não encaixadas, pesadas pelas torneiras.</p>
-    <p>Se o projeto for aprovado, este motor é trocado pelo OR-Tools (Python) com distâncias reais de rua; dados, parâmetros e telas continuam os mesmos.</p></div>
-  <div><h3>Premissas da demonstração</h3>
+  <div><h3>How the plan is built</h3>
+    <p>This is a vehicle routing problem with time windows: several technicians, many days, a start window per account and service time per visit. The planner first inserts every due account where it adds the least cost, then improves the plan thousands of times by pulling out groups of stops and rebuilding them (ruin &amp; recreate, then 2-opt). It minimises fuel, driving and waiting time, late arrivals and unscheduled accounts, weighted by taps.</p>
+    <p>If the project goes ahead, this engine is swapped for Google OR-Tools with real road distances; data, settings and screens stay the same.</p></div>
+  <div><h3>Rules the planner follows</h3>
     <ul>
-      <li>Distância em linha reta × fator viário; velocidade urbana até 8 km, rodovia além disso.</li>
-      <li>Uma visita por conta no ciclo. A frequência mensal aparece na tabela, mas ainda não é usada.</li>
-      <li>Tempo de serviço = minutos fixos + minutos por torneira.</li>
-      <li>A pausa reduz a jornada útil; o técnico pode sair mais tarde se a primeira conta só abre depois.</li>
-      <li>Combustível = km × consumo × preço do litro.</li>
+      <li>An account can only be visited between 3 and 6 weeks after its last visit (7–10 weeks for every-two-months accounts). Not skipping a month keeps all 12 cleanings a year.</li>
+      <li>Keyed accounts are wildcards: any time of day, including night blocks.</li>
+      <li>Other accounts start within their window: opening time, fixed start, or afternoon only. Windows come from recorded start times.</li>
+      <li>Every route leaves from and returns to the base. Breaks shorten shifts over five hours, and each day keeps a buffer for service calls.</li>
     </ul></div>
-  <div><h3>Para calibrar com o Kim</h3>
+  <div><h3>To confirm before going live</h3>
     <ul>
-      <li>Frequência real de visita por contrato e tempo médio por torneira.</li>
-      <li>Jornada real dos técnicos e regra para início antes da abertura.</li>
-      <li>Proporção de contas com chave e janela de vencimento típica.</li>
-      <li>Se a simulação do método atual bate com a escala que o Alex monta hoje.</li>
+      <li>Real addresses: locations are approximate, by neighbourhood.</li>
+      <li>Last visit dates: the sheet has none, so the demo uses sample dates in December.</li>
+      <li>Windows derived from recorded starts — check each account's real hours and closed days.</li>
+      <li>Two-person jobs are flagged, but the planner still sends one technician.</li>
+      <li>The routes actually driven in a past month, to compare km and hours.</li>
     </ul></div>
 </section>
 
-<details><summary>Os 100 clientes sintéticos</summary>
-  <p class="small mut">Nomes e endereços fictícios, coordenadas sorteadas em torno de bairros e cidades vizinhas. Janela = horário em que o serviço pode começar.</p>
+<details class="tbl"><summary id="accSum">The accounts</summary>
   <div class="scroll"><table class="ctab" id="ctab"></table></div>
 </details>
-<p class="small mut" style="margin-top:18px">Prova de conceito — Beerworx, dezembro de 2026. Mapa: © OpenStreetMap, © CARTO.</p>
+<p class="small mut" style="margin-top:18px">Proof of concept — Beerworx, December 2026. Map: © OpenStreetMap, © CARTO.</p>
 </main>
 </div>
 
+<script type="application/json" id="accounts-data">[{"name":"Big Sky Owl Eatery","src":"pattern","group":"Big Sky Owl Eatery","area":"Calgary NE","lat":51.06386,"lng":-114.01032,"taps":10,"keyed":true,"kind":"wildcard","label":"Wildcard \u2014 keyed, no time limit","lo":0,"hi":1440,"svc":132,"recEarliest":"06:00","recAvg":"06:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-18","crew2":false,"id":1},{"name":"Prairie Crow Bar","src":"pattern","group":"Big Sky Owl Eatery","area":"Calgary NE","lat":51.08062,"lng":-114.03727,"taps":3,"keyed":false,"kind":"window","label":"Opens 07:30 \u2014 start by 10:00","lo":450,"hi":600,"svc":69,"recEarliest":"07:30","recAvg":"08:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-23","crew2":false,"id":2},{"name":"Iron Fox Taphouse","src":"pattern","group":"Big Sky Owl Eatery","area":"Sunridge","lat":51.07121,"lng":-113.97686,"taps":10,"keyed":false,"kind":"window","label":"Opens 08:30 \u2014 start by 11:00","lo":510,"hi":660,"svc":127,"recEarliest":"08:30","recAvg":"09:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-18","crew2":false,"id":3},{"name":"Juniper Pike Bar","src":"pattern","group":"Big Sky Owl Eatery","area":"Sunridge","lat":51.07577,"lng":-113.9764,"taps":1,"keyed":false,"kind":"fixed","label":"Fixed start 11:00","lo":660,"hi":690,"svc":17,"recEarliest":"11:00","recAvg":"11:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-18","crew2":false,"id":4},{"name":"Bison Heron Taphouse","src":"pattern","group":"Big Sky Owl Eatery","area":"Sunridge","lat":51.07727,"lng":-113.98715,"taps":2,"keyed":false,"kind":"window","label":"Opens 08:00 \u2014 start by 11:45","lo":480,"hi":705,"svc":19,"recEarliest":"08:00","recAvg":"10:15","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-22","crew2":false,"id":5},{"name":"Hidden Tap Bar","src":"pattern","group":"Hidden Tap Bar","area":"Calgary N","lat":51.11057,"lng":-114.0651,"taps":18,"keyed":true,"kind":"wildcard","label":"Wildcard \u2014 keyed, no time limit","lo":0,"hi":1440,"svc":170,"recEarliest":"06:00","recAvg":"06:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-08","crew2":false,"id":6},{"name":"Magpie Grain Alehouse","src":"pattern","group":"Hidden Tap Bar","area":"Calgary N","lat":51.09562,"lng":-114.07368,"taps":14,"keyed":false,"kind":"window","label":"Opens 08:30 \u2014 start by 11:00","lo":510,"hi":660,"svc":139,"recEarliest":"08:30","recAvg":"09:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-07","crew2":false,"id":7},{"name":"Bison Fox Taphouse","src":"pattern","group":"Hidden Tap Bar","area":"Huntington Hills","lat":51.11615,"lng":-114.06388,"taps":3,"keyed":false,"kind":"window","label":"Opens 11:00 \u2014 start by 13:00","lo":660,"hi":780,"svc":28,"recEarliest":"11:00","recAvg":"11:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-22","crew2":false,"id":8},{"name":"Stone Otter Tavern","src":"pattern","group":"Hidden Tap Bar","area":"Calgary N","lat":51.09352,"lng":-114.06267,"taps":4,"keyed":false,"kind":"fixed","label":"Fixed start 12:00","lo":720,"hi":750,"svc":20,"recEarliest":"12:00","recAvg":"12:15","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-21","crew2":false,"id":9},{"name":"Kestrel Anchor Alehouse","src":"pattern","group":"Hidden Tap Bar","area":"Calgary N","lat":51.09555,"lng":-114.06463,"taps":5,"keyed":false,"kind":"window","label":"Opens 10:00 \u2014 start by 13:00","lo":600,"hi":780,"svc":21,"recEarliest":"10:00","recAvg":"11:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-07","crew2":false,"id":10},{"name":"Copper Tap Bar","src":"pattern","group":"Copper Tap Bar","area":"Airdrie","lat":51.28677,"lng":-114.00431,"taps":12,"keyed":true,"kind":"wildcard","label":"Wildcard \u2014 keyed, no time limit","lo":0,"hi":1440,"svc":110,"recEarliest":"06:00","recAvg":"06:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-03","crew2":false,"id":11},{"name":"Lucky Fox Alehouse","src":"pattern","group":"Copper Tap Bar","area":"CrossIron Mills","lat":51.20461,"lng":-113.99918,"taps":10,"keyed":false,"kind":"window","label":"Opens 08:00 \u2014 start by 10:00","lo":480,"hi":600,"svc":120,"recEarliest":"08:00","recAvg":"08:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-18","crew2":false,"id":12},{"name":"Ember Spur Bar","src":"pattern","group":"Copper Tap Bar","area":"Airdrie","lat":51.28859,"lng":-114.02041,"taps":6,"keyed":false,"kind":"window","label":"Opens 10:30 \u2014 start by 12:30","lo":630,"hi":750,"svc":62,"recEarliest":"10:30","recAvg":"11:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-11","crew2":false,"id":13},{"name":"Saddle Mule Alehouse","src":"pattern","group":"Copper Tap Bar","area":"Airdrie","lat":51.27939,"lng":-114.02661,"taps":4,"keyed":false,"kind":"window","label":"Opens 10:30 \u2014 start by 13:30","lo":630,"hi":810,"svc":54,"recEarliest":"10:30","recAvg":"12:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-04","crew2":false,"id":14},{"name":"Twin Hound Lounge","src":"pattern","group":"Twin Hound Lounge","area":"Calgary SW","lat":51.03009,"lng":-114.09422,"taps":28,"keyed":true,"kind":"wildcard","label":"Wildcard \u2014 keyed, no time limit","lo":0,"hi":1440,"svc":229,"recEarliest":"06:00","recAvg":"06:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-02","crew2":false,"id":15},{"name":"Prairie Owl Grill","src":"pattern","group":"Twin Hound Lounge","area":"Beltline","lat":51.04194,"lng":-114.07413,"taps":1,"keyed":false,"kind":"window","label":"Opens 09:00 \u2014 start by 11:30","lo":540,"hi":690,"svc":17,"recEarliest":"09:00","recAvg":"10:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-23","crew2":false,"id":16},{"name":"Maple Anchor Lounge","src":"pattern","group":"Maple Anchor Lounge","area":"Olds","lat":51.78991,"lng":-114.1025,"taps":8,"keyed":true,"kind":"wildcard","label":"Wildcard \u2014 keyed, no time limit","lo":0,"hi":1440,"svc":87,"recEarliest":"07:00","recAvg":"10:00","closed":[],"perYear":6,"minGap":49,"maxGap":70,"last":"2026-11-09","crew2":false,"id":17},{"name":"Northern Spur Lounge","src":"pattern","group":"Maple Anchor Lounge","area":"Carstairs","lat":51.56547,"lng":-114.09814,"taps":20,"keyed":true,"kind":"wildcard","label":"Wildcard \u2014 keyed, no time limit","lo":0,"hi":1440,"svc":207,"recEarliest":"06:30","recAvg":"08:00","closed":[],"perYear":6,"minGap":49,"maxGap":70,"last":"2026-11-20","crew2":false,"id":18},{"name":"Copper Otter Kitchen","src":"pattern","group":"Maple Anchor Lounge","area":"Olds","lat":51.79452,"lng":-114.10384,"taps":3,"keyed":false,"kind":"window","label":"Opens 10:30 \u2014 start by 13:30","lo":630,"hi":810,"svc":17,"recEarliest":"10:30","recAvg":"12:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-16","crew2":false,"id":19},{"name":"Northern Bridge Kitchen","src":"pattern","group":"Maple Anchor Lounge","area":"Crossfield","lat":51.42915,"lng":-114.02142,"taps":4,"keyed":false,"kind":"window","label":"Opens 11:30 \u2014 start by 13:30","lo":690,"hi":810,"svc":87,"recEarliest":"11:30","recAvg":"12:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-18","crew2":false,"id":20},{"name":"Granite Pike Kitchen","src":"pattern","group":"Maple Anchor Lounge","area":"Didsbury","lat":51.66492,"lng":-114.13037,"taps":12,"keyed":false,"kind":"window","label":"Opens 10:00 \u2014 start by 13:00","lo":600,"hi":780,"svc":106,"recEarliest":"10:00","recAvg":"11:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-07","crew2":false,"id":21},{"name":"Elbow Pike Bistro","src":"pattern","group":"Elbow Pike Bistro","area":"17 Ave SW","lat":51.0403,"lng":-114.08009,"taps":45,"keyed":true,"kind":"wildcard","label":"Wildcard \u2014 keyed, no time limit","lo":0,"hi":1440,"svc":208,"recEarliest":"05:30","recAvg":"06:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-11-30","crew2":true,"id":22},{"name":"Elbow Barrel Lounge","src":"pattern","group":"Elbow Pike Bistro","area":"17 Ave SW","lat":51.04206,"lng":-114.08914,"taps":56,"keyed":false,"kind":"fixed","label":"Fixed start 11:00","lo":660,"hi":690,"svc":169,"recEarliest":"11:00","recAvg":"11:15","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-22","crew2":true,"id":23},{"name":"Prairie Heron Grill","src":"pattern","group":"Prairie Heron Grill","area":"Brentwood","lat":51.08813,"lng":-114.12666,"taps":30,"keyed":true,"kind":"wildcard","label":"Wildcard \u2014 keyed, no time limit","lo":0,"hi":1440,"svc":221,"recEarliest":"06:00","recAvg":"06:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-02","crew2":false,"id":24},{"name":"Juniper Hound Tavern","src":"pattern","group":"Prairie Heron Grill","area":"Country Hills","lat":51.15361,"lng":-114.07148,"taps":3,"keyed":false,"kind":"window","label":"Opens 08:00 \u2014 start by 11:30","lo":480,"hi":690,"svc":44,"recEarliest":"08:00","recAvg":"10:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-01","crew2":false,"id":25},{"name":"Copper Crow Pub","src":"pattern","group":"Prairie Heron Grill","area":"Beacon Hill","lat":51.14724,"lng":-114.14999,"taps":2,"keyed":false,"kind":"fixed","label":"Fixed start 11:00","lo":660,"hi":690,"svc":24,"recEarliest":"11:00","recAvg":"11:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-01","crew2":false,"id":26},{"name":"Elbow Otter Bar","src":"pattern","group":"Prairie Heron Grill","area":"Calgary NW","lat":51.14769,"lng":-114.14227,"taps":2,"keyed":false,"kind":"window","label":"Opens 11:30 \u2014 start by 13:30","lo":690,"hi":810,"svc":22,"recEarliest":"11:30","recAvg":"12:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-08","crew2":false,"id":27},{"name":"Wild Rose Pint Bistro","src":"pattern","group":"Prairie Heron Grill","area":"Calgary NW","lat":51.15072,"lng":-114.16357,"taps":1,"keyed":false,"kind":"window","label":"Opens 11:00 \u2014 start by 13:45","lo":660,"hi":825,"svc":12,"recEarliest":"11:00","recAvg":"12:15","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-09","crew2":false,"id":28},{"name":"Larch Badger Kitchen","src":"pattern","group":"Larch Badger Kitchen","area":"Beltline","lat":51.04172,"lng":-114.05521,"taps":18,"keyed":true,"kind":"wildcard","label":"Wildcard \u2014 keyed, no time limit","lo":0,"hi":1440,"svc":158,"recEarliest":"06:00","recAvg":"07:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-11-30","crew2":false,"id":29},{"name":"Lantern Grain Bistro","src":"pattern","group":"Larch Badger Kitchen","area":"Beltline","lat":51.03745,"lng":-114.07278,"taps":8,"keyed":false,"kind":"window","label":"Opens 08:00 \u2014 start by 11:00","lo":480,"hi":660,"svc":107,"recEarliest":"08:00","recAvg":"09:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-18","crew2":false,"id":30},{"name":"Golden Lynx Kitchen","src":"pattern","group":"Larch Badger Kitchen","area":"Downtown","lat":51.04114,"lng":-114.06444,"taps":15,"keyed":false,"kind":"window","label":"Opens 11:30 \u2014 start by 13:30","lo":690,"hi":810,"svc":131,"recEarliest":"11:30","recAvg":"12:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-14","crew2":false,"id":31},{"name":"Ember Barrel Grill","src":"pattern","group":"Ember Barrel Grill","area":"Bowness","lat":51.08826,"lng":-114.21641,"taps":18,"keyed":true,"kind":"wildcard","label":"Wildcard \u2014 keyed, no time limit","lo":0,"hi":1440,"svc":169,"recEarliest":"06:00","recAvg":"06:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-18","crew2":false,"id":32},{"name":"Foothills Mule Kitchen","src":"pattern","group":"Ember Barrel Grill","area":"Bowness","lat":51.08662,"lng":-114.20746,"taps":4,"keyed":false,"kind":"window","label":"Opens 09:00 \u2014 start by 11:00","lo":540,"hi":660,"svc":35,"recEarliest":"09:00","recAvg":"09:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-08","crew2":false,"id":33},{"name":"Ridgeback Otter Kitchen","src":"pattern","group":"Ember Barrel Grill","area":"University Heights","lat":51.06644,"lng":-114.13618,"taps":1,"keyed":false,"kind":"window","label":"Opens 09:30 \u2014 start by 12:15","lo":570,"hi":735,"svc":21,"recEarliest":"09:30","recAvg":"10:45","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-22","crew2":false,"id":34},{"name":"Silver Spur Lounge","src":"pattern","group":"Silver Spur Lounge","area":"Kingsland","lat":50.99713,"lng":-114.06801,"taps":18,"keyed":true,"kind":"wildcard","label":"Wildcard \u2014 keyed, no time limit","lo":0,"hi":1440,"svc":176,"recEarliest":"06:00","recAvg":"06:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-09","crew2":false,"id":35},{"name":"Saddle Kettle Lounge","src":"pattern","group":"Silver Spur Lounge","area":"Macleod Trail","lat":50.98243,"lng":-114.07014,"taps":10,"keyed":false,"kind":"window","label":"Opens 09:00 \u2014 start by 11:00","lo":540,"hi":660,"svc":66,"recEarliest":"09:00","recAvg":"09:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-11","crew2":false,"id":36},{"name":"Badlands Bridge Alehouse","src":"pattern","group":"Silver Spur Lounge","area":"Kingsland","lat":51.00191,"lng":-114.06767,"taps":1,"keyed":false,"kind":"window","label":"Opens 10:30 \u2014 start by 14:00","lo":630,"hi":840,"svc":40,"recEarliest":"10:30","recAvg":"12:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-21","crew2":false,"id":37},{"name":"Foothills Anchor Lounge","src":"pattern","group":"Silver Spur Lounge","area":"Macleod Trail","lat":50.98636,"lng":-114.06215,"taps":3,"keyed":false,"kind":"window","label":"Opens 11:00 \u2014 start by 14:00","lo":660,"hi":840,"svc":43,"recEarliest":"11:00","recAvg":"12:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-11-30","crew2":false,"id":38},{"name":"Willow Fox Pub","src":"pattern","group":"Willow Fox Pub","area":"Okotoks","lat":50.73074,"lng":-113.98871,"taps":18,"keyed":true,"kind":"wildcard","label":"Wildcard \u2014 keyed, no time limit","lo":0,"hi":1440,"svc":143,"recEarliest":"05:30","recAvg":"06:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-02","crew2":false,"id":39},{"name":"Foothills Otter Eatery","src":"pattern","group":"Willow Fox Pub","area":"Okotoks","lat":50.72551,"lng":-113.97692,"taps":10,"keyed":false,"kind":"fixed","label":"Fixed start 09:00","lo":540,"hi":570,"svc":114,"recEarliest":"09:00","recAvg":"09:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-18","crew2":false,"id":40},{"name":"Cedar Barrel Bar","src":"pattern","group":"Cedar Barrel Bar","area":"Sage Hill","lat":51.1785,"lng":-114.14396,"taps":18,"keyed":true,"kind":"wildcard","label":"Wildcard \u2014 keyed, no time limit","lo":0,"hi":1440,"svc":166,"recEarliest":"06:00","recAvg":"06:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-10","crew2":false,"id":41},{"name":"Larch Grain Bistro","src":"pattern","group":"Cedar Barrel Bar","area":"Beacon Hill","lat":51.15478,"lng":-114.16952,"taps":10,"keyed":true,"kind":"wildcard","label":"Wildcard \u2014 keyed, no time limit","lo":0,"hi":1440,"svc":92,"recEarliest":"06:00","recAvg":"09:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-17","crew2":false,"id":42},{"name":"Magpie Anchor Pub","src":"pattern","group":"Cedar Barrel Bar","area":"Sage Hill","lat":51.1682,"lng":-114.13673,"taps":1,"keyed":false,"kind":"fixed","label":"Fixed start 11:30","lo":690,"hi":720,"svc":19,"recEarliest":"11:30","recAvg":"11:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-23","crew2":false,"id":43},{"name":"Chinook Pike Kitchen","src":"pattern","group":"Chinook Pike Kitchen","area":"Seton","lat":50.87975,"lng":-113.95862,"taps":18,"keyed":true,"kind":"wildcard","label":"Wildcard \u2014 keyed, no time limit","lo":0,"hi":1440,"svc":179,"recEarliest":"06:00","recAvg":"07:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-02","crew2":false,"id":44},{"name":"Lucky Anchor Tavern","src":"pattern","group":"Chinook Pike Kitchen","area":"Seton","lat":50.86903,"lng":-113.94904,"taps":1,"keyed":false,"kind":"fixed","label":"Fixed start 09:30","lo":570,"hi":600,"svc":21,"recEarliest":"09:30","recAvg":"09:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-10","crew2":false,"id":45},{"name":"Stone Elk Taphouse","src":"pattern","group":"Chinook Pike Kitchen","area":"Mahogany","lat":50.89723,"lng":-113.94706,"taps":4,"keyed":false,"kind":"window","label":"Opens 09:30 \u2014 start by 12:30","lo":570,"hi":750,"svc":34,"recEarliest":"09:30","recAvg":"11:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-14","crew2":false,"id":46},{"name":"Maple Elk Kitchen","src":"pattern","group":"Chinook Pike Kitchen","area":"Seton","lat":50.88225,"lng":-113.96556,"taps":1,"keyed":false,"kind":"window","label":"Opens 10:30 \u2014 start by 14:00","lo":630,"hi":840,"svc":21,"recEarliest":"10:30","recAvg":"12:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-09","crew2":false,"id":47},{"name":"Silver Barrel Grill","src":"pattern","group":"Chinook Pike Kitchen","area":"Seton","lat":50.87616,"lng":-113.94146,"taps":4,"keyed":false,"kind":"window","label":"Opens 08:00 \u2014 start by 13:45","lo":480,"hi":825,"svc":26,"recEarliest":"08:00","recAvg":"12:15","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-22","crew2":false,"id":48},{"name":"Ember Anchor Bistro","src":"pattern","group":"Chinook Pike Kitchen","area":"Seton","lat":50.87514,"lng":-113.9516,"taps":1,"keyed":false,"kind":"window","label":"Opens 11:00 \u2014 start by 15:00","lo":660,"hi":900,"svc":37,"recEarliest":"11:00","recAvg":"14:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-11","crew2":false,"id":49},{"name":"Maple Badger Bistro","src":"pattern","group":"Chinook Pike Kitchen","area":"Rangeview","lat":50.87744,"lng":-113.91732,"taps":2,"keyed":false,"kind":"fixed","label":"Fixed start 12:00","lo":720,"hi":750,"svc":23,"recEarliest":"12:00","recAvg":"12:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-11-30","crew2":false,"id":50},{"name":"Harvest Spur Bistro","src":"pattern","group":"Harvest Spur Bistro","area":"Inglewood","lat":51.0413,"lng":-114.01586,"taps":20,"keyed":true,"kind":"wildcard","label":"Wildcard \u2014 keyed, no time limit","lo":0,"hi":1440,"svc":185,"recEarliest":"06:00","recAvg":"06:15","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-02","crew2":false,"id":51},{"name":"Coyote Bridge Bistro","src":"pattern","group":"Harvest Spur Bistro","area":"Inglewood","lat":51.03571,"lng":-114.01472,"taps":3,"keyed":false,"kind":"window","label":"Opens 09:30 \u2014 start by 12:00","lo":570,"hi":720,"svc":30,"recEarliest":"09:30","recAvg":"10:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-03","crew2":false,"id":52},{"name":"Cedar Anchor Taphouse","src":"pattern","group":"Harvest Spur Bistro","area":"Inglewood","lat":51.04264,"lng":-114.02282,"taps":1,"keyed":false,"kind":"window","label":"Opens 09:30 \u2014 start by 13:00","lo":570,"hi":780,"svc":30,"recEarliest":"09:30","recAvg":"11:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-16","crew2":false,"id":53},{"name":"Bison Heron Alehouse","src":"pattern","group":"Harvest Spur Bistro","area":"Inglewood","lat":51.03758,"lng":-114.02535,"taps":2,"keyed":false,"kind":"fixed","label":"Fixed start 14:00","lo":840,"hi":870,"svc":50,"recEarliest":"14:00","recAvg":"14:15","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-03","crew2":false,"id":54},{"name":"Harvest Spur Alehouse","src":"pattern","group":"Harvest Spur Bistro","area":"Ramsay","lat":51.03164,"lng":-114.04894,"taps":18,"keyed":false,"kind":"window","label":"Opens 09:00 \u2014 start by 11:00","lo":540,"hi":660,"svc":153,"recEarliest":"09:00","recAvg":"09:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-11","crew2":false,"id":55},{"name":"Foothills Pike Lounge","src":"pattern","group":"Foothills Pike Lounge","area":"Downtown","lat":51.04885,"lng":-114.06452,"taps":23,"keyed":true,"kind":"wildcard","label":"Wildcard \u2014 keyed, no time limit","lo":0,"hi":1440,"svc":208,"recEarliest":"05:30","recAvg":"06:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-16","crew2":false,"id":56},{"name":"Ridgeback Heron Eatery","src":"pattern","group":"Foothills Pike Lounge","area":"Mount Pleasant","lat":51.07378,"lng":-114.0755,"taps":12,"keyed":false,"kind":"fixed","label":"Fixed start 12:30","lo":750,"hi":780,"svc":149,"recEarliest":"12:30","recAvg":"12:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-02","crew2":false,"id":57},{"name":"Juniper Kettle Kitchen","src":"pattern","group":"Juniper Kettle Kitchen","area":"Beltline","lat":51.03623,"lng":-114.09602,"taps":18,"keyed":true,"kind":"wildcard","label":"Wildcard \u2014 keyed, no time limit","lo":0,"hi":1440,"svc":158,"recEarliest":"06:00","recAvg":"07:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-11-30","crew2":false,"id":58},{"name":"Chinook Bridge Kitchen","src":"pattern","group":"Juniper Kettle Kitchen","area":"Beltline","lat":51.04234,"lng":-114.076,"taps":14,"keyed":false,"kind":"fixed","label":"Fixed start 09:00","lo":540,"hi":570,"svc":120,"recEarliest":"09:00","recAvg":"09:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-11-30","crew2":false,"id":59},{"name":"Coyote Pike Lounge","src":"pattern","group":"Juniper Kettle Kitchen","area":"17 Ave SW","lat":51.04368,"lng":-114.07932,"taps":1,"keyed":false,"kind":"window","label":"Opens 10:00 \u2014 start by 13:45","lo":600,"hi":825,"svc":27,"recEarliest":"10:00","recAvg":"12:15","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-08","crew2":false,"id":60},{"name":"Ember Spur Alehouse","src":"pattern","group":"Juniper Kettle Kitchen","area":"17 Ave SW","lat":51.03691,"lng":-114.08725,"taps":1,"keyed":false,"kind":"window","label":"Opens 10:00 \u2014 start by 13:30","lo":600,"hi":810,"svc":12,"recEarliest":"10:00","recAvg":"12:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-08","crew2":false,"id":61},{"name":"Copper Pike Eatery","src":"pattern","group":"Juniper Kettle Kitchen","area":"17 Ave SW","lat":51.03248,"lng":-114.08781,"taps":2,"keyed":false,"kind":"after","label":"Afternoon only \u2014 from 12:00","lo":720,"hi":960,"svc":null,"recEarliest":"12:00","recAvg":"14:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-01","crew2":false,"id":62},{"name":"Big Sky Spur Lounge","src":"pattern","group":"Big Sky Spur Lounge","area":"Edgemont","lat":51.12721,"lng":-114.15247,"taps":9,"keyed":true,"kind":"wildcard","label":"Wildcard \u2014 keyed, no time limit","lo":0,"hi":1440,"svc":103,"recEarliest":"05:30","recAvg":"06:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-21","crew2":false,"id":63},{"name":"Thistle Bridge Eatery","src":"pattern","group":"Big Sky Spur Lounge","area":"Market Mall","lat":51.07976,"lng":-114.14704,"taps":11,"keyed":false,"kind":"window","label":"Opens 06:30 \u2014 start by 09:30","lo":390,"hi":570,"svc":99,"recEarliest":"06:30","recAvg":"08:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-16","crew2":false,"id":64},{"name":"Larch Owl Lounge","src":"pattern","group":"Big Sky Spur Lounge","area":"Calgary NW","lat":51.098,"lng":-114.17127,"taps":6,"keyed":false,"kind":"window","label":"Opens 08:30 \u2014 start by 11:30","lo":510,"hi":690,"svc":57,"recEarliest":"08:30","recAvg":"10:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-16","crew2":false,"id":65},{"name":"Larch Elk Kitchen","src":"pattern","group":"Big Sky Spur Lounge","area":"Silver Springs","lat":51.09882,"lng":-114.19171,"taps":11,"keyed":false,"kind":"window","label":"Opens 09:30 \u2014 start by 12:30","lo":570,"hi":750,"svc":110,"recEarliest":"09:30","recAvg":"11:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-17","crew2":false,"id":66},{"name":"Elbow Crow Kitchen","src":"pattern","group":"Elbow Crow Kitchen","area":"Dalhousie","lat":51.09984,"lng":-114.16678,"taps":32,"keyed":true,"kind":"wildcard","label":"Wildcard \u2014 keyed, no time limit","lo":0,"hi":1440,"svc":153,"recEarliest":"05:30","recAvg":"06:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-02","crew2":false,"id":67},{"name":"Aspen Badger Alehouse","src":"pattern","group":"Elbow Crow Kitchen","area":"University District","lat":51.06947,"lng":-114.13994,"taps":6,"keyed":false,"kind":"window","label":"Opens 08:30 \u2014 start by 11:00","lo":510,"hi":660,"svc":39,"recEarliest":"08:30","recAvg":"09:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-08","crew2":false,"id":68},{"name":"Lantern Fox Bar","src":"pattern","group":"Elbow Crow Kitchen","area":"University District","lat":51.08189,"lng":-114.147,"taps":6,"keyed":false,"kind":"window","label":"Opens 08:30 \u2014 start by 11:30","lo":510,"hi":690,"svc":81,"recEarliest":"08:30","recAvg":"10:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-10","crew2":false,"id":69},{"name":"Juniper Pike Lounge","src":"pattern","group":"Elbow Crow Kitchen","area":"University District","lat":51.07924,"lng":-114.13211,"taps":1,"keyed":false,"kind":"window","label":"Opens 08:30 \u2014 start by 11:00","lo":510,"hi":660,"svc":14,"recEarliest":"08:30","recAvg":"09:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-14","crew2":false,"id":70},{"name":"Foothills Elk Alehouse","src":"pattern","group":"Elbow Crow Kitchen","area":"Dalhousie","lat":51.10747,"lng":-114.16312,"taps":4,"keyed":false,"kind":"window","label":"Opens 07:00 \u2014 start by 10:00","lo":420,"hi":600,"svc":53,"recEarliest":"07:00","recAvg":"08:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-02","crew2":false,"id":71},{"name":"Lantern Elk Lounge","src":"pattern","group":"Elbow Crow Kitchen","area":"University District","lat":51.0697,"lng":-114.14866,"taps":8,"keyed":false,"kind":"window","label":"Opens 07:30 \u2014 start by 13:00","lo":450,"hi":780,"svc":79,"recEarliest":"07:30","recAvg":"11:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-11","crew2":false,"id":72},{"name":"Coyote Tap Bar","src":"pattern","group":"Coyote Tap Bar","area":"Airdrie","lat":51.29362,"lng":-114.00779,"taps":32,"keyed":true,"kind":"wildcard","label":"Wildcard \u2014 keyed, no time limit","lo":0,"hi":1440,"svc":178,"recEarliest":"06:30","recAvg":"08:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-14","crew2":false,"id":73},{"name":"Maple Lynx Bistro","src":"pattern","group":"Coyote Tap Bar","area":"Airdrie","lat":51.27656,"lng":-113.989,"taps":3,"keyed":false,"kind":"window","label":"Opens 08:30 \u2014 start by 13:30","lo":510,"hi":810,"svc":19,"recEarliest":"08:30","recAvg":"12:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-11-30","crew2":false,"id":74},{"name":"Elbow Pint Alehouse","src":"pattern","group":"Elbow Pint Alehouse","area":"Kensington","lat":51.05492,"lng":-114.08558,"taps":17,"keyed":true,"kind":"wildcard","label":"Wildcard \u2014 keyed, no time limit","lo":0,"hi":1440,"svc":166,"recEarliest":"06:00","recAvg":"06:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-17","crew2":false,"id":75},{"name":"Chinook Pike Bar","src":"pattern","group":"Elbow Pint Alehouse","area":"Kensington","lat":51.04936,"lng":-114.08472,"taps":4,"keyed":false,"kind":"window","label":"Opens 08:00 \u2014 start by 11:00","lo":480,"hi":660,"svc":37,"recEarliest":"08:00","recAvg":"09:30","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-03","crew2":false,"id":76},{"name":"Maple Barrel Alehouse","src":"pattern","group":"Elbow Pint Alehouse","area":"Kensington","lat":51.04792,"lng":-114.09883,"taps":4,"keyed":false,"kind":"window","label":"Opens 09:30 \u2014 start by 11:30","lo":570,"hi":690,"svc":38,"recEarliest":"09:30","recAvg":"10:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-04","crew2":false,"id":77},{"name":"Wild Rose Spur Alehouse","src":"pattern","group":"Elbow Pint Alehouse","area":"Kensington","lat":51.05548,"lng":-114.10182,"taps":2,"keyed":false,"kind":"window","label":"Opens 08:30 \u2014 start by 11:30","lo":510,"hi":690,"svc":16,"recEarliest":"08:30","recAvg":"10:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-09","crew2":false,"id":78},{"name":"Willow Mule Eatery","src":"pattern","group":"Willow Mule Eatery","area":"Victoria Park","lat":51.0351,"lng":-114.05466,"taps":20,"keyed":true,"kind":"wildcard","label":"Wildcard \u2014 keyed, no time limit","lo":0,"hi":1440,"svc":229,"recEarliest":"06:00","recAvg":"07:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-03","crew2":false,"id":79},{"name":"Chinook Elk Bistro","src":"pattern","group":"Willow Mule Eatery","area":"Victoria Park","lat":51.04087,"lng":-114.06164,"taps":2,"keyed":false,"kind":"window","label":"Opens 09:00 \u2014 start by 12:30","lo":540,"hi":750,"svc":29,"recEarliest":"09:00","recAvg":"11:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-11-30","crew2":false,"id":80},{"name":"Larch Hound Tavern","src":"pattern","group":"Willow Mule Eatery","area":"Beltline","lat":51.04387,"lng":-114.05453,"taps":1,"keyed":false,"kind":"window","label":"Opens 08:00 \u2014 start by 14:30","lo":480,"hi":870,"svc":111,"recEarliest":"08:00","recAvg":"13:00","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-01","crew2":false,"id":81},{"name":"Quarry Park Taphouse","src":"sample","group":"","area":"Quarry Park","lat":50.98,"lng":-114.0,"taps":14,"keyed":false,"kind":"window","label":"Opens 10:00 \u2014 start by 14:00 \u00b7 closed Mon","lo":600,"hi":840,"svc":null,"recEarliest":"","recAvg":"","closed":[0],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-18","crew2":false,"id":82},{"name":"Ogden Legion Hall","src":"sample","group":"","area":"Ogden","lat":50.99,"lng":-114.02,"taps":4,"keyed":false,"kind":"after","label":"Afternoon only \u2014 from 13:00","lo":780,"hi":900,"svc":null,"recEarliest":"","recAvg":"","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-21","crew2":false,"id":83},{"name":"McKenzie Towne Pub","src":"sample","group":"","area":"McKenzie Towne","lat":50.917,"lng":-113.985,"taps":12,"keyed":false,"kind":"window","label":"Opens 11:00 \u2014 start by 14:00 \u00b7 closed Mon","lo":660,"hi":840,"svc":null,"recEarliest":"","recAvg":"","closed":[0],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-07","crew2":false,"id":84},{"name":"Shawnessy Grill","src":"sample","group":"","area":"Shawnessy","lat":50.905,"lng":-114.07,"taps":6,"keyed":false,"kind":"fixed","label":"Fixed start 09:00","lo":540,"hi":570,"svc":null,"recEarliest":"","recAvg":"","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-23","crew2":false,"id":85},{"name":"Signal Hill Lounge","src":"sample","group":"","area":"Signal Hill","lat":51.02,"lng":-114.17,"taps":9,"keyed":false,"kind":"window","label":"Opens 10:00 \u2014 start by 13:00 \u00b7 closed Mon/Tue","lo":600,"hi":780,"svc":null,"recEarliest":"","recAvg":"","closed":[0,1],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-08","crew2":false,"id":86},{"name":"Westhills Brewhouse","src":"sample","group":"","area":"Westhills","lat":51.02,"lng":-114.19,"taps":16,"keyed":false,"kind":"window","label":"Opens 09:00 \u2014 start by 12:00","lo":540,"hi":720,"svc":null,"recEarliest":"","recAvg":"","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-18","crew2":false,"id":87},{"name":"Saddle Ridge Kitchen","src":"sample","group":"","area":"Saddle Ridge","lat":51.13,"lng":-113.95,"taps":5,"keyed":false,"kind":"window","label":"Opens 11:00 \u2014 start by 14:00","lo":660,"hi":840,"svc":null,"recEarliest":"","recAvg":"","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-22","crew2":false,"id":88},{"name":"Mission Wine Bar","src":"sample","group":"","area":"Mission","lat":51.032,"lng":-114.072,"taps":6,"keyed":false,"kind":"after","label":"Afternoon only \u2014 from 12:00 \u00b7 closed Mon","lo":720,"hi":900,"svc":null,"recEarliest":"","recAvg":"","closed":[0],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-08","crew2":false,"id":89},{"name":"Marda Loop Alehouse","src":"sample","group":"","area":"Marda Loop","lat":51.02,"lng":-114.1,"taps":10,"keyed":false,"kind":"window","label":"Opens 10:00 \u2014 start by 13:00","lo":600,"hi":780,"svc":null,"recEarliest":"","recAvg":"","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-04","crew2":false,"id":90},{"name":"Glenmore Landing Bistro","src":"sample","group":"","area":"Glenmore Landing","lat":50.98,"lng":-114.09,"taps":4,"keyed":false,"kind":"fixed","label":"Fixed start 09:00","lo":540,"hi":570,"svc":null,"recEarliest":"","recAvg":"","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-17","crew2":false,"id":91},{"name":"Cochrane Ranch Tavern","src":"sample","group":"","area":"Cochrane","lat":51.19,"lng":-114.47,"taps":12,"keyed":false,"kind":"window","label":"Opens 10:00 \u2014 start by 14:00 \u00b7 closed Mon","lo":600,"hi":840,"svc":null,"recEarliest":"","recAvg":"","closed":[0],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-16","crew2":false,"id":92},{"name":"Bow Valley Grill","src":"sample","group":"","area":"Cochrane","lat":51.185,"lng":-114.465,"taps":5,"keyed":false,"kind":"after","label":"Afternoon only \u2014 from 12:00","lo":720,"hi":900,"svc":null,"recEarliest":"","recAvg":"","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-03","crew2":false,"id":93},{"name":"Cochrane Office Park","src":"sample","group":"","area":"Cochrane","lat":51.195,"lng":-114.46,"taps":2,"keyed":false,"kind":"window","label":"Opens 08:00 \u2014 start by 15:00 \u00b7 closed Sat/Sun","lo":480,"hi":900,"svc":null,"recEarliest":"","recAvg":"","closed":[5,6],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-16","crew2":false,"id":94},{"name":"Lakeside Pub Chestermere","src":"sample","group":"","area":"Chestermere","lat":51.05,"lng":-113.82,"taps":10,"keyed":false,"kind":"window","label":"Opens 11:00 \u2014 start by 14:00","lo":660,"hi":840,"svc":null,"recEarliest":"","recAvg":"","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-17","crew2":false,"id":95},{"name":"Chestermere Golf Lounge","src":"sample","group":"","area":"Chestermere","lat":51.045,"lng":-113.83,"taps":4,"keyed":false,"kind":"fixed","label":"Fixed start 09:00","lo":540,"hi":570,"svc":null,"recEarliest":"","recAvg":"","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-08","crew2":false,"id":96},{"name":"Strathmore Station Bar","src":"sample","group":"","area":"Strathmore","lat":51.038,"lng":-113.4,"taps":8,"keyed":false,"kind":"window","label":"Opens 10:00 \u2014 start by 14:00 \u00b7 closed Mon","lo":600,"hi":840,"svc":null,"recEarliest":"","recAvg":"","closed":[0],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-11-30","crew2":false,"id":97},{"name":"High River Grill","src":"sample","group":"","area":"High River","lat":50.58,"lng":-113.87,"taps":6,"keyed":false,"kind":"window","label":"Opens 10:00 \u2014 start by 13:00","lo":600,"hi":780,"svc":null,"recEarliest":"","recAvg":"","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-10","crew2":false,"id":98},{"name":"Downtown Office Tower","src":"sample","group":"","area":"Downtown","lat":51.047,"lng":-114.07,"taps":3,"keyed":false,"kind":"window","label":"Opens 08:00 \u2014 start by 15:00 \u00b7 closed Sat/Sun","lo":480,"hi":900,"svc":null,"recEarliest":"","recAvg":"","closed":[5,6],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-12-11","crew2":false,"id":99},{"name":"Crescent Heights Residence","src":"sample","group":"","area":"Crescent Heights","lat":51.065,"lng":-114.06,"taps":2,"keyed":false,"kind":"fixed","label":"Fixed start 09:30","lo":570,"hi":600,"svc":null,"recEarliest":"","recAvg":"","closed":[],"perYear":12,"minGap":21,"maxGap":42,"last":"2026-11-30","crew2":false,"id":100}]</script>
 <script id="solver">
-/* Beerworx — motor de roteirização (VRPTW) da prova de conceito.
-   Interface única:  BW.solveAll({data, params})  ->  {baseline, opt, conv}
-   Entrada: clientes + parâmetros. Saída: rotas + métricas.
-   Na fase Python/OR-Tools só este motor é trocado; dados, parâmetros e saída ficam iguais. */
-var BW = (function () {
+/* Beerworx route planner — VRPTW engine (proof of concept).
+   Single interface:  BWS.solve({accounts, techs, rules, params}) -> plan {routes, unserved, notDue, metrics}
+   When the project moves to Python + OR-Tools, only this file is replaced: inputs and outputs stay the same. */
+var BWS = (function () {
   'use strict';
+  const BASE = { name: 'Beer Worx Inc.', addr: 'Unit 6, 1259 Highfield Crescent SE, Calgary', lat: 51.0141, lng: -114.0372 };
+  const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-  /* ---------- utilidades ---------- */
   function rng(seed) {
     let a = seed >>> 0;
     return function () {
@@ -250,119 +287,92 @@ var BW = (function () {
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
   }
-  function gauss(r) { let u = 0; while (!u) u = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r()); }
   function hav(a, b) {
-    const R = 6371, k = Math.PI / 180;
-    const dLa = (b.lat - a.lat) * k, dLo = (b.lng - a.lng) * k;
+    const R = 6371, k = Math.PI / 180, dLa = (b.lat - a.lat) * k, dLo = (b.lng - a.lng) * k;
     const s = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * k) * Math.cos(b.lat * k) * Math.sin(dLo / 2) ** 2;
     return 2 * R * Math.asin(Math.sqrt(s));
   }
+  // dates as whole days since epoch (UTC), no time zones involved
+  const dnum = s => { const [y, m, d] = String(s).split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 864e5); };
+  const dstr = n => new Date(n * 864e5).toISOString().slice(0, 10);
+  const wday = n => (new Date(n * 864e5).getUTCDay() + 6) % 7; // Mon = 0
+  const tmin = s => { if (s === '' || s == null) return null; if (typeof s === 'number') return s; const [h, m] = String(s).split(':').map(Number); return h * 60 + (m || 0); };
 
-  /* ---------- dados sintéticos ---------- */
-  const BASE = { name: 'Beer Worx Inc.', addr: 'Unit 6, 1259 Highfield Crescent SE, Calgary', lat: 51.0141, lng: -114.0372 };
-  const DT = { lat: 51.0447, lng: -114.0719 };
-  // [lat, lng, sigma, quantidade, cidade]
-  const CLUSTERS = [
-    [51.044, -114.071, .006, 15, 'Calgary'], [51.038, -114.092, .005, 6, 'Calgary'], [51.054, -114.100, .007, 6, 'Calgary'],
-    [51.088, -114.140, .012, 8, 'Calgary'], [51.128, -114.200, .010, 5, 'Calgary'], [51.130, -114.065, .012, 5, 'Calgary'],
-    [51.080, -113.980, .012, 8, 'Calgary'], [51.002, -114.112, .011, 9, 'Calgary'], [50.950, -114.095, .011, 6, 'Calgary'],
-    [50.982, -114.035, .009, 6, 'Calgary'], [50.922, -114.035, .011, 7, 'Calgary'], [50.885, -113.955, .008, 4, 'Calgary'],
-    [51.2927, -114.0134, .012, 4, 'Airdrie'], [51.1894, -114.4677, .008, 3, 'Cochrane'], [51.0507, -113.8225, .008, 3, 'Chestermere'],
-    [50.7267, -113.9749, .008, 3, 'Okotoks'], [51.0378, -113.4004, .006, 2, 'Strathmore']
-  ];
-  const ADJ = ['Copper', 'Prairie', 'Chinook', 'Iron', 'Red Deer', 'Northern', 'Foothills', 'Golden', 'Wild Rose', 'Stone', 'Silver', 'Blackfoot', 'Maple', 'Elbow', 'Twin', 'Lucky', 'Old', 'Crooked', 'Hidden', 'Big Sky', 'Bow', 'Coyote', 'Ember', 'Granite', 'Badlands'];
-  const NOUN = ['Tap', 'Barrel', 'Kettle', 'Antler', 'Bison', 'Lantern', 'Anchor', 'Saddle', 'Fox', 'Mule', 'Pint', 'Grain', 'Bridge', 'Spur', 'Ridge', 'Owl', 'Hound', 'Elk', 'Crow', 'Pike'];
-  const TYPES = [
-    { t: 'Pub', w: .28, suf: ['Pub', 'Taphouse', 'Alehouse'], taps: r => 6 + Math.floor(r ** 2.2 * 34) },
-    { t: 'Bar', w: .15, suf: ['Bar', 'Lounge', 'Saloon'], taps: r => 4 + Math.floor(r ** 2 * 20) },
-    { t: 'Restaurante', w: .32, suf: ['Kitchen', 'Grill', 'Bistro', 'Eatery'], taps: r => 2 + Math.floor(r ** 1.8 * 12) },
-    { t: 'Escritório', w: .15, suf: ['Offices', 'Tower', 'Studio'], taps: r => 1 + Math.floor(r * 5) },
-    { t: 'Residência', w: .10, suf: [], taps: r => 1 + Math.floor(r * 2.5) }
-  ];
-  const SURN = ['Hartley', 'Okafor', 'Lindqvist', 'Moreau', 'Kowalczyk', 'Brennan', 'Tanaka', 'Delacroix', 'Abernathy', 'Varga'];
-  const STREETS = {
-    NW: ['Kensington Rd NW', 'Crowchild Tr NW', 'Northland Dr NW', '16 Ave NW', 'Crowfoot Way NW', 'Country Hills Blvd NW'],
-    NE: ['36 St NE', 'Edmonton Tr NE', 'Centre St N', 'Sunridge Way NE', 'McKnight Blvd NE'],
-    SW: ['17 Ave SW', '4 St SW', 'Macleod Tr SW', 'Richmond Rd SW', '33 Ave SW', 'Southland Dr SW'],
-    SE: ['Ogden Rd SE', 'Quarry Park Rd SE', 'Macleod Tr SE', 'Seton Blvd SE', '9 Ave SE', 'Bow Bottom Tr SE'],
-    Centro: ['Stephen Ave SW', '1 St SW', '11 Ave SW', '10 Ave SW', '4 Ave SW', 'Centre St S'],
-    Fora: ['Main St', 'Railway Ave', '1 Ave', 'Centre Ave', 'Market Blvd']
-  };
-  function quadrant(p) {
-    if (hav(p, DT) < 2.4) return 'Centro';
-    return (p.lat >= 51.05 ? 'N' : 'S') + (p.lng >= -114.063 ? 'E' : 'W');
+  /* ---------- horizon and technician blocks ---------- */
+  function horizon(P) {
+    const a = dnum(P.from), b = dnum(P.to), days = [];
+    for (let n = a; n <= b; n++) { const w = wday(n); if (w < 5 || (w === 5 && P.sat)) days.push(n); }
+    return days;
   }
-  function generate(seed) {
-    const r = rng(seed || 7), used = new Set(), clients = [];
-    const pick = a => a[Math.floor(r() * a.length)];
-    let id = 1;
-    for (const [la, lo, sg, cnt, city] of CLUSTERS) {
-      for (let i = 0; i < cnt; i++) {
-        const p = { lat: la + gauss(r) * sg, lng: lo + gauss(r) * sg * 1.5 };
-        let x = r(), ty = TYPES[0];
-        for (const T of TYPES) { if (x < T.w) { ty = T; break; } x -= T.w; }
-        const taps = ty.taps(r());
-        let name;
-        do {
-          name = ty.t === 'Residência' ? 'Residência ' + pick(SURN) + ' ' + (1 + Math.floor(r() * 90))
-            : (r() < .5 ? 'The ' : '') + pick(ADJ) + ' ' + pick(NOUN) + ' ' + pick(ty.suf);
-        } while (used.has(name));
-        used.add(name);
-        const q = city === 'Calgary' ? quadrant(p) : 'Fora';
-        const region = city === 'Calgary' ? q : (city === 'Strathmore' ? 'Chestermere' : city);
-        let win;
-        if (ty.t === 'Pub' || ty.t === 'Bar') win = r() < .6 ? [600, 840] : [540, 720];
-        else if (ty.t === 'Restaurante') win = r() < .55 ? [540, 690] : [810, 930];
-        else if (ty.t === 'Escritório') win = [480, 900];
-        else win = r() < .5 ? [540, 720] : [780, 900];
-        const pk = ty.t === 'Residência' ? 0 : taps >= 16 ? .72 : taps >= 8 ? .3 : .06;
-        const key = r() < pk;
-        clients.push({
-          id: id++, name, type: ty.t, city, region, lat: +p.lat.toFixed(5), lng: +p.lng.toFixed(5), taps, key, win,
-          freq: taps >= 24 ? 2 : 1,
-          addr: (100 + Math.floor(r() * 9800)) + ' ' + pick(STREETS[q] || STREETS.Fora) + (city === 'Calgary' ? '' : ', ' + city)
-        });
-      }
+  function blocks(techs, rules, days, P) {
+    const out = [];
+    days.forEach((dn, di) => {
+      const w = wday(dn);
+      techs.forEach((t, ti) => {
+        if (!t.on) return;
+        let st = tmin(t.start), en = tmin(t.end), off = false;
+        const extra = [];
+        for (const r of rules) {
+          if (!r.on || r.tech !== t.name) continue;
+          if (dn < dnum(r.from) || dn > dnum(r.to || r.from)) continue;
+          if (r.days && r.days.length && !r.days.includes(w)) continue;
+          if (r.type === 'off') off = true;
+          else if (r.type === 'start_after') st = Math.max(st, tmin(r.start));
+          else if (r.type === 'end_before') en = Math.min(en, tmin(r.end || r.start));
+          else if (r.type === 'extra') { let a = tmin(r.start), b = tmin(r.end); if (b <= a) b += 1440; extra.push([a, b]); }
+        }
+        if (!off && en - st >= 60) out.push({ tech: ti, day: di, date: dn, start: st, end: en - (P.reserve || 0), night: false, pause: en - st > 300 ? P.pause : 0 });
+        for (const [a, b] of extra) out.push({ tech: ti, day: di, date: dn, start: a, end: b, night: a >= 1080, pause: 0 });
+      });
+    });
+    return out;
+  }
+
+  /* ---------- problem ---------- */
+  function build(inp) {
+    const P = inp.params, days = horizon(P), slots = blocks(inp.techs, inp.rules || [], days, P);
+    const h0 = days[0], h1 = days[days.length - 1];
+    const acc = inp.accounts, nodes = [BASE], notDue = [];
+    for (const a of acc) {
+      const last = dnum(a.last), dueFrom = last + a.minGap, dueTo = last + a.maxGap;
+      if (dueFrom > h1) { notDue.push({ id: a.id, from: dstr(dueFrom) }); continue; }
+      nodes.push(Object.assign({}, a, { dueFrom, dueTo }));
     }
-    return { base: BASE, clients, seed };
-  }
-
-  /* ---------- montagem do problema ---------- */
-  function build(data, P) {
-    const nodes = [data.base].concat(data.clients), n = nodes.length;
-    const D = new Float64Array(n * n), T = new Float64Array(n * n), DB = new Float64Array(n);
+    const n = nodes.length;
+    const D = new Float64Array(n * n), T = new Float64Array(n * n);
     for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
       if (i === j) continue;
       const d = hav(nodes[i], nodes[j]) * P.roadFactor;
       D[i * n + j] = d;
       T[i * n + j] = d <= 8 ? d / P.vUrban * 60 : 8 / P.vUrban * 60 + (d - 8) / P.vHwy * 60;
     }
-    const A = new Float64Array(n), B = new Float64Array(n), S = new Float64Array(n), maxDay = new Int32Array(n);
+    const A = new Float64Array(n), B = new Float64Array(n), S = new Float64Array(n), DB = new Float64Array(n);
+    const dayOk = [];
     for (let i = 1; i < n; i++) {
       const c = nodes[i];
       DB[i] = D[i];
-      S[i] = P.svcBase + P.svcPerTap * c.taps;
-      maxDay[i] = 99;
-      let a = c.win[0], b = c.win[1];
-      if (c.key && P.keyMode !== 'normal') { a = 0; b = 1440; if (P.keyMode === 'early') maxDay[i] = P.keyDays; }
-      A[i] = a; B[i] = b;
+      S[i] = P.useRecorded && c.svc ? c.svc : P.svcBase + P.svcPerTap * (c.taps || 1);
+      let lo = c.lo, hi = c.hi;
+      if (c.keyed && P.keyMode === 'normal') {
+        lo = tmin(c.recEarliest) ?? 360; hi = Math.max((tmin(c.recAvg) ?? lo) + 90, lo + 120);
+      }
+      A[i] = lo; B[i] = hi;
+      const ok = new Uint8Array(days.length);
+      days.forEach((dn, di) => {
+        let v = dn >= c.dueFrom && (dn <= c.dueTo || c.dueTo < h0) && !(c.closed || []).includes(wday(dn));
+        if (v && c.keyed && P.keyMode === 'early' && di >= P.earlyDays) v = false;
+        ok[di] = v ? 1 : 0;
+      });
+      dayOk[i] = ok;
     }
-    const slots = [];
-    for (let d = 1; d <= P.days; d++) P.techs.forEach((t, ti) => {
-      if (t.on && t.days[d - 1] !== false) slots.push({ tech: ti, day: d, start: t.start, end: t.end });
-    });
-    // vizinhos por proximidade (para remoção radial)
     const nb = [];
-    for (let i = 1; i < n; i++) {
-      const arr = []; for (let j = 1; j < n; j++) if (j !== i) arr.push(j);
-      arr.sort((x, y) => D[i * n + x] - D[i * n + y]); nb[i] = arr;
-    }
-    return { nodes, n, D, T, DB, A, B, S, maxDay, slots, nb, P };
+    for (let i = 1; i < n; i++) { const arr = []; for (let j = 1; j < n; j++) if (j !== i) arr.push(j); arr.sort((x, y) => D[i * n + x] - D[i * n + y]); nb[i] = arr; }
+    return { P, days, slots, nodes, n, D, T, A, B, S, DB, dayOk, nb, notDue };
   }
+  const allowed = (pb, c, s) => pb.dayOk[c][s.day] === 1 && (!s.night || (pb.nodes[c].keyed && pb.P.keyMode !== 'normal'));
 
-  /* ---------- avaliação de rota ---------- */
-  // custo de uma rota com inserção virtual do cliente ins na posição pos (ins<0: sem inserção)
-  function cost(pb, seq, s, ins, pos, conv) {
+  /* ---------- route evaluation (with optional virtual insertion of `ins` at `pos`) ---------- */
+  function cost(pb, seq, s, ins, pos) {
     const len = seq.length + (ins > 0 ? 1 : 0);
     if (!len) return 0;
     const { n, D, T, A, B, S, DB, P } = pb;
@@ -374,47 +384,26 @@ var BW = (function () {
       km += D[k]; tr += T[k]; t += T[k];
       if (t < A[c]) { w += A[c] - t; t = A[c]; }
       if (t > B[c] + 1e-9) { if (P.hardWin) return Infinity; late += t - B[c]; }
-      if (conv && prev) { const u = DB[c] - DB[prev] - 1.5; if (u > 0) up += u; }
+      if (P.converge && prev) { const u = DB[c] - DB[prev] - 1.5; if (u > 0) up += u; }
       t += S[c]; prev = c;
     }
     if (P.returnBase) { km += D[prev * n]; tr += T[prev * n]; t += T[prev * n]; }
-    if (t + P.pause > s.end + 1e-9) return Infinity;
+    if (t + s.pause > s.end + 1e-9) return Infinity;
     return km * P.costKm + (tr + w * .5) / 60 * P.hourCost + late * P.latePen + up * P.costKm * 4 + 12;
   }
-  function detail(pb, seq, s) {
-    const { n, D, T, A, B, S } = pb, P = pb.P;
-    const out = { stops: [], km: 0, travel: 0, wait: 0, late: 0, depart: 0, end: 0 };
-    if (!seq.length) return out;
-    let t = Math.max(s.start, A[seq[0]] - T[seq[0]]), prev = 0;
-    out.depart = t;
-    for (const c of seq) {
-      const k = prev * n + c; out.km += D[k]; out.travel += T[k]; t += T[k];
-      const arr = t; let w = 0, l = 0;
-      if (t < A[c]) { w = A[c] - t; t = A[c]; }
-      if (t > B[c]) l = t - B[c];
-      out.wait += w; out.late += l;
-      out.stops.push({ c, arr, start: t, end: t + S[c], wait: w, late: l, leg: D[k] });
-      t += S[c]; prev = c;
-    }
-    if (P.returnBase) { out.km += D[prev * n]; out.travel += T[prev * n]; t += T[prev * n]; out.back = D[prev * n]; }
-    out.end = t;
-    return out;
-  }
-  const penalty = (pb, c) => 600 + pb.nodes[c].taps * 90 * pb.P.prioW;
-  const allowed = (pb, c, s) => s.day <= pb.maxDay[c];
+  const penalty = (pb, c) => 600 + (pb.nodes[c].taps || 1) * 90 * pb.P.prioW;
 
-  /* ---------- método otimizado: inserção + busca local (ruin & recreate) ---------- */
-  function insertAll(pb, routes, costs, list, conv, r, noise) {
+  function insertAll(pb, routes, costs, list, r, noise) {
     const un = [];
     for (const c of list) {
-      let best = Infinity, br = -1, bp = -1, emptyKey = '';
+      let best = Infinity, br = -1, bp = -1;
       const seen = new Set();
       for (let ri = 0; ri < pb.slots.length; ri++) {
         const s = pb.slots[ri]; if (!allowed(pb, c, s)) continue;
         const seq = routes[ri];
-        if (!seq.length) { emptyKey = s.start + '|' + s.end + '|' + s.day; if (seen.has(emptyKey)) continue; seen.add(emptyKey); }
+        if (!seq.length) { const k = s.start + '|' + s.end + '|' + s.night; if (seen.has(k)) continue; seen.add(k); }
         for (let p = 0; p <= seq.length; p++) {
-          let v = cost(pb, seq, s, c, p, conv);
+          let v = cost(pb, seq, s, c, p);
           if (v === Infinity) continue;
           v -= costs[ri];
           if (noise) v *= 1 + (r() - .5) * noise;
@@ -423,66 +412,57 @@ var BW = (function () {
       }
       if (br < 0) { un.push(c); continue; }
       routes[br].splice(bp, 0, c);
-      costs[br] = cost(pb, routes[br], pb.slots[br], -1, 0, conv);
+      costs[br] = cost(pb, routes[br], pb.slots[br], -1, 0);
     }
     return un;
   }
-  function total(pb, costs, un) { let v = 0; for (const x of costs) v += x; for (const c of un) v += penalty(pb, c); return v; }
+  const total = (pb, costs, un) => { let v = 0; for (const x of costs) v += x; for (const c of un) v += penalty(pb, c); return v; };
 
-  function optimize(pb, conv, iters, seed) {
+  /* ---------- optimiser: cheapest insertion + ruin & recreate local search + 2-opt ---------- */
+  function optimize(pb, iters, seed) {
     const r = rng(seed), m = pb.slots.length, N = pb.n - 1;
     let routes = Array.from({ length: m }, () => []), costs = new Float64Array(m);
     const all = []; for (let i = 1; i <= N; i++) all.push(i);
-    const { A, B, DB, nodes } = pb;
-    const sorters = [
-      (x, y) => (B[x] - A[x]) - (B[y] - A[y]) || nodes[y].taps - nodes[x].taps,
-      (x, y) => nodes[y].taps - nodes[x].taps,
-      (x, y) => DB[y] - DB[x],
-      null
-    ];
-    let un = insertAll(pb, routes, costs, all.slice().sort(sorters[0]), conv, r, 0);
-    let cur = total(pb, costs, un);
-    let best = { routes: routes.map(a => a.slice()), un: un.slice(), v: cur };
+    const { A, B, DB, nodes, dayOk } = pb;
+    const width = c => dayOk[c].reduce((a, b) => a + b, 0) * 1440 + (B[c] - A[c]);
+    const sorters = [(x, y) => width(x) - width(y), (x, y) => (nodes[y].taps || 0) - (nodes[x].taps || 0), (x, y) => DB[y] - DB[x], null];
+    let un = insertAll(pb, routes, costs, all.slice().sort(sorters[0]), r, 0);
+    let cur = total(pb, costs, un), best = { routes: routes.map(a => a.slice()), un: un.slice(), v: cur };
     const T0 = cur * .004;
-    for (let it = 0; it < iters; it++) {
+    for (let it = 0; it < iters && N; it++) {
       const nr = routes.map(a => a.slice()), nc = Float64Array.from(costs);
-      const removed = new Set(un), touched = new Set();
-      const where = new Int32Array(pb.n).fill(-1);
+      const removed = new Set(un), where = new Int32Array(pb.n).fill(-1);
       nr.forEach((s, ri) => s.forEach(c => where[c] = ri));
       const mode = r();
-      if (mode < .62) {
-        const c0 = 1 + Math.floor(r() * N), k = 3 + Math.floor(r() * 14);
-        const cand = [c0].concat(pb.nb[c0]);
-        for (let i = 0; i < cand.length && removed.size - un.length < k; i++) if (where[cand[i]] >= 0) removed.add(cand[i]);
+      if (mode < .6) {
+        const c0 = 1 + Math.floor(r() * N), k = 3 + Math.floor(r() * 14), cand = [c0].concat(pb.nb[c0]);
+        for (let i = 0, got = 0; i < cand.length && got < k; i++) if (where[cand[i]] >= 0) { removed.add(cand[i]); got++; }
       } else if (mode < .82) {
-        const used = []; nr.forEach((s, ri) => s.length && used.push(ri));
-        const nR = 1 + (r() < .3 ? 1 : 0);
-        for (let q = 0; q < nR && used.length; q++) { const ri = used.splice(Math.floor(r() * used.length), 1)[0]; nr[ri].forEach(c => removed.add(c)); }
+        const q = 1 + (r() < .35 ? 1 : 0);
+        const pick = []; nr.forEach((s, ri) => s.length && pick.push(ri));
+        for (let i = 0; i < q && pick.length; i++) { const ri = pick.splice(Math.floor(r() * pick.length), 1)[0]; nr[ri].forEach(c => removed.add(c)); }
       } else {
         const k = 3 + Math.floor(r() * 10);
-        for (let q = 0; q < k; q++) { const c = 1 + Math.floor(r() * N); if (where[c] >= 0) removed.add(c); }
+        for (let i = 0; i < k; i++) { const c = 1 + Math.floor(r() * N); if (where[c] >= 0) removed.add(c); }
       }
-      for (const c of removed) { const ri = where[c]; if (ri >= 0) { touched.add(ri); } }
-      for (const ri of touched) { nr[ri] = nr[ri].filter(c => !removed.has(c)); nc[ri] = cost(pb, nr[ri], pb.slots[ri], -1, 0, conv); }
-      const list = Array.from(removed);
-      const so = sorters[Math.floor(r() * sorters.length)];
+      const touched = new Set(); for (const c of removed) if (where[c] >= 0) touched.add(where[c]);
+      for (const ri of touched) { nr[ri] = nr[ri].filter(c => !removed.has(c)); nc[ri] = cost(pb, nr[ri], pb.slots[ri], -1, 0); }
+      const list = Array.from(removed), so = sorters[Math.floor(r() * sorters.length)];
       if (so) list.sort(so); else for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
-      const nu = insertAll(pb, nr, nc, list, conv, r, r() < .5 ? .15 : 0);
-      const v = total(pb, nc, nu);
-      const temp = T0 * (1 - it / iters);
+      const nu = insertAll(pb, nr, nc, list, r, r() < .5 ? .15 : 0);
+      const v = total(pb, nc, nu), temp = T0 * (1 - it / iters);
       if (v < cur - 1e-9 || (temp > 0 && r() < Math.exp((cur - v) / temp))) {
         routes = nr; costs = nc; un = nu; cur = v;
         if (v < best.v - 1e-9) best = { routes: routes.map(a => a.slice()), un: un.slice(), v };
       }
     }
-    // polimento final: 2-opt dentro de cada rota
     best.routes.forEach((seq, ri) => {
-      const s = pb.slots[ri]; let c0 = cost(pb, seq, s, -1, 0, conv), imp = true;
+      const s = pb.slots[ri]; let c0 = cost(pb, seq, s, -1, 0), imp = true;
       while (imp) {
         imp = false;
         for (let i = 0; i < seq.length - 1; i++) for (let j = i + 1; j < seq.length; j++) {
           const t = seq.slice(0, i).concat(seq.slice(i, j + 1).reverse(), seq.slice(j + 1));
-          const v = cost(pb, t, s, -1, 0, conv);
+          const v = cost(pb, t, s, -1, 0);
           if (v < c0 - 1e-9) { seq.splice(0, seq.length, ...t); c0 = v; imp = true; }
         }
       }
@@ -490,98 +470,80 @@ var BW = (function () {
     return best;
   }
 
-  /* ---------- simulação do método atual ---------- */
-  function baseline(pb, order) {
-    const P = pb.P, nodes = pb.nodes, m = pb.slots.length;
-    const routes = Array.from({ length: m }, () => []);
-    const rem = new Set(); for (let i = 1; i < pb.n; i++) rem.add(i);
-    const regs = {}; for (let i = 1; i < pb.n; i++) (regs[nodes[i].region] = regs[nodes[i].region] || []).push(i);
-    const cen = {}; for (const k in regs) { let la = 0, lo = 0; regs[k].forEach(c => { la += nodes[c].lat; lo += nodes[c].lng; }); cen[k] = { lat: la / regs[k].length, lng: lo / regs[k].length }; }
-    const dayRegs = {};
-    const fits = (seq, s) => cost(pb, seq, s, -1, 0, false) < Infinity;
-    const fill = (ri, pool) => {
-      const s = pb.slots[ri], seq = routes[ri];
-      let cand = pool.filter(c => rem.has(c) && allowed(pb, c, s)).sort((x, y) => nodes[y].taps - nodes[x].taps);
-      if (order === 'size') {
-        for (const c of cand) { seq.push(c); if (fits(seq, s)) rem.delete(c); else seq.pop(); }
-      } else {
-        // maior primeiro, depois a mais próxima viável da última parada
-        while (cand.length) {
-          const last = seq.length ? seq[seq.length - 1] : -1;
-          if (last > 0) cand.sort((x, y) => pb.D[last * pb.n + x] - pb.D[last * pb.n + y]);
-          let ok = false;
-          for (let i = 0; i < cand.length; i++) {
-            seq.push(cand[i]);
-            if (fits(seq, s)) { rem.delete(cand[i]); cand.splice(i, 1); ok = true; break; }
-            seq.pop();
-          }
-          if (!ok) break;
-        }
-      }
-    };
-    pb.slots.forEach((s, ri) => {
-      // antecipar: nos primeiros dias só contas com chave; acabadas as chaves, volta ao normal
-      const early = P.keyMode === 'early' && s.day <= P.keyDays && Array.from(rem).some(c => nodes[c].key);
-      const ok = c => rem.has(c) && allowed(pb, c, s) && (!early || nodes[c].key);
-      const used = dayRegs[s.day] = dayRegs[s.day] || new Set();
-      let bestR = null, bv = 0, anyR = null, av = 0;
-      for (const k in regs) {
-        const v = regs[k].filter(ok).reduce((a, c) => a + nodes[c].taps, 0);
-        if (v > av) { av = v; anyR = k; }
-        if (!used.has(k) && v > bv) { bv = v; bestR = k; }
-      }
-      const reg = bestR || anyR; if (!reg) return;
-      used.add(reg);
-      fill(ri, regs[reg].filter(ok));
-      // transbordo: com sobra de jornada, segue para a região vizinha mais próxima
-      if (routes[ri].length) {
-        const last = nodes[routes[ri][routes[ri].length - 1]];
-        const near = Object.keys(regs).filter(k => k !== reg && regs[k].some(ok)).sort((a, b) => hav(last, cen[a]) - hav(last, cen[b]))[0];
-        if (near) fill(ri, regs[near].filter(ok));
-      }
-    });
-    return { routes, un: Array.from(rem) };
+  /* ---------- report ---------- */
+  function detail(pb, seq, s) {
+    const { n, D, T, A, B, S, P } = pb, out = { stops: [], km: 0, travel: 0, wait: 0, late: 0 };
+    let t = Math.max(s.start, A[seq[0]] - T[seq[0]]), prev = 0;
+    out.depart = t;
+    for (const c of seq) {
+      const k = prev * n + c; out.km += D[k]; out.travel += T[k]; t += T[k];
+      let w = 0, l = 0;
+      if (t < A[c]) { w = A[c] - t; t = A[c]; }
+      if (t > B[c]) l = t - B[c];
+      out.wait += w; out.late += l;
+      out.stops.push({ id: pb.nodes[c].id, start: t, end: t + S[c], wait: w, late: l, leg: D[k] });
+      t += S[c]; prev = c;
+    }
+    out.back = 0;
+    if (P.returnBase) { out.back = D[prev * n]; out.km += D[prev * n]; out.travel += T[prev * n]; t += T[prev * n]; }
+    out.end = t;
+    return out;
   }
-
-  /* ---------- relatório ---------- */
+  function reason(pb, c) {
+    const sl = pb.slots.filter(s => allowed(pb, c, s));
+    if (!sl.length) return 'No technician available on the days it is due';
+    if (!sl.some(s => cost(pb, [c], s, -1, 0) < Infinity)) return 'Its time window does not fit any available shift';
+    return 'Shifts are full — lower value (taps) than what was scheduled';
+  }
   function report(pb, sol) {
-    const P = pb.P, nodes = pb.nodes;
-    const R = [];
-    let km = 0, travel = 0, svc = 0, wait = 0, late = 0, used = 0, served = 0, taps = 0;
+    const P = pb.P, R = [], perTech = {};
+    let km = 0, travel = 0, svc = 0, wait = 0, late = 0, served = 0, taps = 0, night = 0;
     sol.routes.forEach((seq, ri) => {
       if (!seq.length) return;
       const s = pb.slots[ri], d = detail(pb, seq, s);
-      used++; km += d.km; travel += d.travel; wait += d.wait; late += d.late;
-      seq.forEach(c => { svc += pb.S[c]; served++; taps += nodes[c].taps; });
-      R.push({ tech: s.tech, day: s.day, start: s.start, end: s.end, depart: d.depart, finish: d.end, km: d.km, travel: d.travel, wait: d.wait, late: d.late, back: d.back || 0,
-        stops: d.stops.map(x => ({ id: nodes[x.c].id, arr: x.arr, start: x.start, end: x.end, wait: x.wait, late: x.late, leg: x.leg })) });
+      km += d.km; travel += d.travel; wait += d.wait; late += d.late;
+      let sv = 0; seq.forEach(c => { sv += pb.S[c]; served++; taps += pb.nodes[c].taps || 0; if (s.night) night++; });
+      svc += sv;
+      const pt = perTech[s.tech] = perTech[s.tech] || { days: 0, hours: 0, km: 0 };
+      pt.days++; pt.hours += (d.end - d.depart) / 60; pt.km += d.km;
+      R.push({ tech: s.tech, day: s.day, date: dstr(s.date), night: s.night, start: s.start, end: s.end, depart: d.depart, finish: d.end, km: d.km, travel: d.travel, svc: sv, wait: d.wait, late: d.late, back: d.back, stops: d.stops });
     });
-    const un = sol.un.map(c => ({ id: nodes[c].id, reason: reason(pb, c) }));
     const fuelL = km * P.lPer100 / 100;
-    return { routes: R, unserved: un, m: { km, fuel: fuelL * P.fuelPrice, fuelL, travelH: travel / 60, svcH: svc / 60, waitH: wait / 60, lateMin: late, used, served, taps, perDay: used ? served / used : 0, kmPerAcc: served ? km / served : 0 } };
-  }
-  function reason(pb, c) {
-    const slots = pb.slots.filter(s => allowed(pb, c, s));
-    if (!slots.length) return 'nenhum técnico disponível nos dias permitidos';
-    if (!slots.some(s => cost(pb, [c], s, -1, 0, false) < Infinity)) return 'janela de horário incompatível com a jornada';
-    return 'jornadas cheias — ficou de fora por ter menor valor (torneiras)';
+    return {
+      routes: R, perTech,
+      unserved: sol.un.map(c => ({ id: pb.nodes[c].id, reason: reason(pb, c) })),
+      notDue: pb.notDue,
+      days: pb.days.map(dstr), slots: pb.slots.length,
+      m: { km, fuel: fuelL * P.fuelPrice, fuelL, travelH: travel / 60, svcH: svc / 60, waitH: wait / 60, lateMin: late, used: R.length, served, taps, night,
+        perDay: R.length ? served / R.length : 0, kmPerAcc: served ? km / served : 0, due: pb.n - 1, unserved: sol.un.length }
+    };
   }
 
-  function solveAll(input) {
-    const P = input.params, t0 = Date.now();
+  function solve(inp, iters, seed) {
+    const P = inp.params;
     P.costKm = P.lPer100 / 100 * P.fuelPrice;
-    const pb = build(input.data, P);
-    const base = baseline(pb, P.baseOrder);
-    const opt = optimize(pb, false, P.iters, 101);
-    const conv = optimize(pb, true, Math.round(P.iters * .6), 202);
-    return { baseline: report(pb, base), opt: report(pb, opt), conv: report(pb, conv), slots: pb.slots.length, ms: Date.now() - t0 };
+    const pb = build(inp);
+    return report(pb, optimize(pb, iters || P.iters || 3000, seed || 101));
   }
 
-  return { generate, solveAll, BASE };
+  return { solve, BASE, WD, dnum, dstr, wday, tmin, horizon, blocks };
 })();
-if (typeof module !== 'undefined') module.exports = BW;
+if (typeof module !== 'undefined') module.exports = BWS;
 if (typeof self !== 'undefined' && typeof importScripts === 'function') {
-  self.onmessage = e => { const res = BW.solveAll(e.data); res.req = e.data.req; self.postMessage(res); };
+  self.onmessage = e => {
+    const { inp, req, scenarios } = e.data, t0 = Date.now();
+    const main = BWS.solve(inp);
+    main.ms = Date.now() - t0;
+    self.postMessage({ req, type: 'main', plan: main });
+    (scenarios || []).forEach(sc => {
+      const v = JSON.parse(JSON.stringify(inp));
+      Object.assign(v.params, sc.params);
+      if (sc.noNight) v.rules = v.rules.filter(r => r.type !== 'extra');
+      const p = BWS.solve(v, Math.round((inp.params.iters || 3000) * .45), 202);
+      self.postMessage({ req, type: 'scen', key: sc.key, m: p.m, unserved: p.unserved.length });
+    });
+    self.postMessage({ req, type: 'done' });
+  };
 }
 
 </script>
@@ -589,276 +551,354 @@ if (typeof self !== 'undefined' && typeof importScripts === 'function') {
 <script>
 {
 const $ = id => document.getElementById(id);
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const COLORS = ['#0b4f8a', '#d9480f', '#0f7b5f', '#8a2be2'];
-const hm = m => { m = Math.round(m); return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
-const toMin = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
-const fmt = (v, d = 0) => v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
-const money = v => '$' + fmt(v, 0);
-const DEF_TECHS = [['Kim', '07:00', '16:00'], ['Gabriel', '07:00', '16:00'], ['Donovan', '07:00', '16:00'], ['Alan', '07:00', '16:00']];
-let techs, data, res, view = 'opt', dayF = 0, sel = null, req = 0, worker = null, timer;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const COLORS = ['#0b4f8a', '#d9480f', '#0f7b5f', '#8a2be2', '#b8860b', '#c2185b'];
+const WD = BWS.WD;
+const hm = m => { m = Math.round(m); const h = Math.floor(m / 60) % 24, mm = m % 60; return (h % 12 || 12) + ':' + String(mm).padStart(2, '0') + (h < 12 ? ' am' : ' pm'); };
+const fmt = (v, d = 0) => (+v).toLocaleString('en-CA', { minimumFractionDigits: d, maximumFractionDigits: d });
+const money = v => '$' + fmt(v);
+const dlabel = s => { const n = BWS.dnum(s), d = new Date(n * 864e5); return WD[BWS.wday(n)] + ' ' + d.toLocaleDateString('en-CA', { month: 'short', day: 'numeric', timeZone: 'UTC' }); };
+const store = { get(k) { try { return JSON.parse(localStorage.getItem('bwrp.' + k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem('bwrp.' + k, JSON.stringify(v)); } catch (e) {} } };
 
-function defaults() {
-  techs = DEF_TECHS.map(([name, s, e]) => ({ name, on: true, start: s, end: e, days: Array(10).fill(true) }));
-}
-defaults();
-data = BW.generate(7);
-const byId = new Map(data.clients.map(c => [c.id, c]));
-function setData(seed) { data = BW.generate(seed); byId.clear(); data.clients.forEach(c => byId.set(c.id, c)); renderClients(); }
+const labelOf = a => (a.keyed ? 'Wildcard — keyed, no time limit' : a.kind === 'fixed' ? 'Fixed start ' + hm(a.lo) : a.kind === 'after' ? 'Afternoon only — from ' + hm(a.lo) : `Opens ${hm(a.lo)} — start by ${hm(a.hi)}`) + ((a.closed || []).length ? ' · closed ' + a.closed.map(d => WD[d]).join('/') : '');
+const DATA_NOTE = "Data: 100 fictional accounts. 81 follow the patterns of real keyed routes (taps, recorded start and service times, neighbourhoods) under invented names; 19 are samples. Load the real list with Accounts → CSV.";
+const DEFAULT_ACCOUNTS = JSON.parse($('accounts-data').textContent);
+$('dataTag').textContent = DATA_NOTE;
+DEFAULT_ACCOUNTS.forEach(a => a.label = labelOf(a));
+const DEF_TECHS = ['Kim', 'Gabriel', 'Donovan', 'Alan'].map(name => ({ name, on: true, start: '06:00', end: '15:30' }));
+const DEF_RULES = [{ id: 1, on: true, tech: 'Kim', from: '2027-01-01', to: '2027-01-31', days: [], type: 'start_after', start: '08:00', end: '', note: 'January: only after 8 am' }];
+let accounts = DEFAULT_ACCOUNTS, techs = store.get('techs') || DEF_TECHS.map(t => ({ ...t })), rules = store.get('rules') || DEF_RULES.map(r => ({ ...r }));
+let byId = new Map(accounts.map(a => [a.id, a]));
+let plan = null, scen = {}, req = 0, worker = null, timer, dayF = '', techF = -1, sel = null;
 
-/* ---- painel de técnicos ---- */
+/* ---------- team ---------- */
 function renderTechs() {
-  const D = +$('days').value || 5;
-  $('techs').innerHTML = techs.map((t, i) => `
-    <div class="tech">
-      <div class="top"><input type="checkbox" data-t="${i}" data-f="on" ${t.on ? 'checked' : ''} aria-label="Técnico ativo" style="width:20px;height:20px">
-        <span class="dot" style="background:${COLORS[i]}"></span>
-        <input type="text" data-t="${i}" data-f="name" value="${esc(t.name)}" aria-label="Nome do técnico"></div>
-      <div class="hrs">das <input type="time" data-t="${i}" data-f="start" value="${t.start}" step="900"> às <input type="time" data-t="${i}" data-f="end" value="${t.end}" step="900"></div>
-      <div class="days">${Array.from({ length: D }, (_, d) => `<button type="button" data-t="${i}" data-d="${d}" aria-pressed="${t.days[d] ? 'true' : 'false'}" title="Disponível no dia ${d + 1}">D${d + 1}</button>`).join('')}</div>
-    </div>`).join('');
+  $('techs').innerHTML = techs.map((t, i) => `<div class="tech">
+    <input type="checkbox" data-t="${i}" data-f="on" ${t.on ? 'checked' : ''} aria-label="Technician active" style="width:20px;height:20px">
+    <span class="dot" style="background:${COLORS[i]}"></span>
+    <input type="text" data-t="${i}" data-f="name" value="${esc(t.name)}" aria-label="Technician name">
+    <span class="hrs"><input type="time" data-t="${i}" data-f="start" value="${esc(t.start)}" step="900" aria-label="Shift start">–<input type="time" data-t="${i}" data-f="end" value="${esc(t.end)}" step="900" aria-label="Shift end"></span></div>`).join('');
+  $('rTech').innerHTML = techs.map(t => `<option>${esc(t.name)}</option>`).join('');
 }
-$('techs').addEventListener('input', e => {
+$('techs').addEventListener('change', e => {
   const el = e.target, i = +el.dataset.t, f = el.dataset.f; if (!f) return;
+  const old = techs[i].name;
   techs[i][f] = el.type === 'checkbox' ? el.checked : el.value;
-  if (f === 'name') { draw(); renderSched(); renderLegend(); return; }
-  schedule();
-});
-$('techs').addEventListener('click', e => {
-  const b = e.target.closest('button[data-d]'); if (!b) return;
-  const t = techs[+b.dataset.t], d = +b.dataset.d; t.days[d] = !t.days[d];
-  b.setAttribute('aria-pressed', t.days[d]); schedule();
+  if (f === 'name') { rules.forEach(r => { if (r.tech === old) r.tech = el.value; }); renderTechs(); renderRules(); }
+  store.set('techs', techs); schedule();
 });
 
+/* ---------- availability rules ---------- */
+const TYPE = { off: 'Day off', start_after: 'Starts after', end_before: 'Ends before', extra: 'Extra block' };
+function ruleText(r) {
+  const days = r.days && r.days.length ? r.days.map(d => WD[d]).join(', ') : 'every day';
+  const when = r.type === 'off' ? '' : r.type === 'extra' ? ` ${hm(BWS.tmin(r.start))}–${hm(BWS.tmin(r.end))}${BWS.tmin(r.start) >= 1080 ? ' (night, keyed only)' : ''}` : ' ' + hm(BWS.tmin(r.type === 'end_before' ? (r.end || r.start) : r.start));
+  return `<b>${esc(r.tech)}</b> · ${TYPE[r.type] || esc(r.type)}${when}<br><span class="mut">${esc(r.from)} → ${esc(r.to)} · ${days}${r.note ? ' · ' + esc(r.note) : ''}</span>`;
+}
+function renderRules() {
+  $('rules').innerHTML = rules.length ? rules.map((r, i) => `<li><input type="checkbox" data-i="${i}" ${r.on ? 'checked' : ''} aria-label="Rule active" style="width:18px;height:18px;margin-top:2px"><span>${ruleText(r)}</span><button type="button" data-del="${i}" aria-label="Delete rule">×</button></li>`).join('') : '<li style="grid-template-columns:1fr" class="mut">No rules: everyone works the default shift.</li>';
+}
+$('rules').addEventListener('change', e => { const i = e.target.dataset.i; if (i == null) return; rules[+i].on = e.target.checked; store.set('rules', rules); schedule(); });
+$('rules').addEventListener('click', e => { const b = e.target.closest('[data-del]'); if (!b) return; rules.splice(+b.dataset.del, 1); store.set('rules', rules); renderRules(); schedule(); });
+let rDays = [];
+function renderRDays() { $('rDays').innerHTML = WD.map((w, i) => `<button type="button" data-d="${i}" aria-pressed="${rDays.includes(i)}">${w}</button>`).join(''); }
+$('rDays').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const d = +b.dataset.d; rDays = rDays.includes(d) ? rDays.filter(x => x !== d) : rDays.concat(d).sort(); renderRDays(); });
+$('rAdd').addEventListener('click', () => {
+  const r = { id: Date.now(), on: true, tech: $('rTech').value, type: $('rType').value, from: $('rFrom').value, to: $('rTo').value || $('rFrom').value, days: rDays.slice(), start: $('rStart').value, end: $('rEnd').value, note: $('rNote').value.trim() };
+  if (!r.from) return;
+  rules.push(r); store.set('rules', rules); renderRules(); schedule(); $('rNote').value = '';
+});
+function parseCSV(txt) {
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < txt.length; i++) {
+    const c = txt[i];
+    if (q) { if (c === '"' && txt[i + 1] === '"') { f += '"'; i++; } else if (c === '"') q = false; else f += c; }
+    else if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; } else if (c === '\n' || c === '\r') { if (c === '\r' && txt[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; } else f += c;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  const clean = rows.filter(r => r.some(x => x.trim()));
+  if (!clean.length) return [];
+  const head = clean[0].map(h => h.trim().toLowerCase().replace(/\s+/g, '_'));
+  return clean.slice(1).map(r => Object.fromEntries(head.map((h, i) => [h, (r[i] || '').trim()])));
+}
+const csvCell = v => /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v ?? '');
+const TPL = 'tech,from,to,weekdays,type,start,end,note\nKim,2027-01-01,2027-01-31,,start_after,08:00,,Only after 8 am in January\nGabriel,2027-01-18,2027-01-22,,off,,,Vacation\nDonovan,2027-01-04,2027-01-29,Tue;Thu,extra,20:00,23:30,Night inspections';
+$('availTpl').addEventListener('click', () => { $('availText').value = TPL; });
+$('availFile').addEventListener('change', async e => { const f = e.target.files[0]; if (f) $('availText').value = await f.text(); });
+$('availImport').addEventListener('click', () => {
+  const rows = parseCSV($('availText').value), names = new Set(techs.map(t => t.name.toLowerCase())), bad = [];
+  const types = { off: 'off', day_off: 'off', start_after: 'start_after', starts_after: 'start_after', end_before: 'end_before', ends_before: 'end_before', extra: 'extra', night: 'extra' };
+  let n = 0;
+  rows.forEach((r, i) => {
+    const type = types[(r.type || '').toLowerCase().replace(/\s+/g, '_')];
+    const tech = techs.find(t => t.name.toLowerCase() === (r.tech || '').toLowerCase());
+    if (!tech || !type || !/^\d{4}-\d\d-\d\d$/.test(r.from || '')) { bad.push(i + 2); return; }
+    const days = (r.weekdays || '').split(/[;\s|/]+/).map(s => WD.findIndex(w => w.toLowerCase() === s.slice(0, 3).toLowerCase())).filter(x => x >= 0);
+    const nr = { id: Date.now() + i, on: true, tech: tech.name, type, from: r.from, to: r.to || r.from, days, start: r.start || '00:00', end: r.end || '', note: r.note || '' };
+    if (rules.some(x => x.tech === nr.tech && x.type === nr.type && x.from === nr.from && x.to === nr.to && x.start === nr.start && x.end === nr.end && String(x.days) === String(nr.days))) return;
+    rules.push(nr);
+    n++;
+  });
+  $('availMsg').innerHTML = `<span class="good">${n} rule${n === 1 ? '' : 's'} imported.</span>` + (bad.length ? ` <span class="bad">Skipped line ${bad.join(', ')}: check the technician name, type and date.</span>` : '');
+  store.set('rules', rules); renderRules(); schedule();
+});
+
+/* ---------- accounts import / export ---------- */
+const ACOLS = ['id', 'name', 'area', 'lat', 'lng', 'taps', 'keyed', 'window_from', 'window_to', 'service_min', 'closed_days', 'min_gap_days', 'max_gap_days', 'last_visit', 'recorded_earliest', 'recorded_avg', 'usual_group', 'two_person', 'source'];
+const toHHMM = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+function accountsCSV() {
+  return ACOLS.join(',') + '\n' + accounts.map(a => [a.id, a.name, a.area, a.lat, a.lng, a.taps, a.keyed ? 'yes' : 'no', a.keyed ? '' : toHHMM(a.lo), a.keyed ? '' : toHHMM(a.hi), a.svc || '', (a.closed || []).map(d => WD[d]).join(';'), a.minGap, a.maxGap, a.last, a.recEarliest || '', a.recAvg || '', a.group || '', a.crew2 ? 'yes' : '', a.src].map(csvCell).join(',')).join('\n');
+}
+$('accCopy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(accountsCSV()); $('accMsg').innerHTML = '<span class="good">Copied — paste into a spreadsheet.</span>'; }
+  catch (e) { $('accMsg').innerHTML = '<span class="bad">Copy was blocked here; the table at the bottom has the same data.</span>'; }
+});
+$('accFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const rows = parseCSV(await f.text()), out = [], bad = [];
+  rows.forEach((r, i) => {
+    const lat = +r.lat, lng = +r.lng, keyed = /^(y|yes|true|1|sim)$/i.test(r.keyed || '');
+    if (!r.name || !isFinite(lat) || !isFinite(lng) || !lat || !/^\d{4}-\d\d-\d\d$/.test(r.last_visit || '')) { bad.push(i + 2); return; }
+    const lo = BWS.tmin(r.window_from) ?? 480, hi = BWS.tmin(r.window_to) ?? 900;
+    const closed = (r.closed_days || '').split(/[;\s|/]+/).map(s => WD.findIndex(w => w.toLowerCase() === s.slice(0, 3).toLowerCase())).filter(x => x >= 0);
+    const kind = keyed ? 'wildcard' : hi - lo <= 30 ? 'fixed' : lo >= 720 ? 'after' : 'window';
+    out.push({ id: +r.id || out.length + 1, name: r.name, area: r.area || '', src: r.source || 'import', group: r.usual_group || '', lat, lng, taps: +r.taps || 1, keyed, kind, lo: keyed ? 0 : lo, hi: keyed ? 1440 : hi, svc: +r.service_min || null, recEarliest: r.recorded_earliest || (keyed ? '06:00' : ''), recAvg: r.recorded_avg || '', closed, perYear: 12, minGap: +r.min_gap_days || 21, maxGap: +r.max_gap_days || 42, last: r.last_visit, crew2: /^(y|yes|true|1|sim)$/i.test(r.two_person || '') });
+  });
+  if (!out.length) { $('accMsg').innerHTML = '<span class="bad">No valid rows. Needed: name, lat, lng and last_visit (YYYY-MM-DD).</span>'; return; }
+  out.forEach(a => a.label = labelOf(a));
+  accounts = out; byId = new Map(accounts.map(a => [a.id, a]));
+  $('accMsg').innerHTML = `<span class="good">${out.length} accounts loaded.</span>` + (bad.length ? ` <span class="bad">Skipped line ${bad.slice(0, 12).join(', ')}${bad.length > 12 ? '…' : ''}.</span>` : '');
+  $('dataTag').textContent = `Data: ${out.length} accounts loaded from ${f.name}. Stays in this browser — nothing is uploaded.`;
+  renderAccounts(); schedule();
+});
+
+/* ---------- params and solving ---------- */
 function params() {
   const n = id => +$(id).value;
   return {
-    techs: techs.map(t => ({ name: t.name, on: t.on, start: toMin(t.start || '07:00'), end: toMin(t.end || '16:00'), days: t.days.slice() })),
-    days: Math.max(2, Math.min(10, n('days') || 5)), pause: n('pause'), svcBase: n('svcBase'), svcPerTap: Math.max(.5, n('svcPerTap')),
-    prioW: n('prioW'), roadFactor: Math.max(1, n('roadFactor')), vUrban: Math.max(10, n('vUrban')), vHwy: Math.max(20, n('vHwy')),
-    lPer100: n('lPer100'), fuelPrice: n('fuelPrice'), hourCost: n('hourCost'), returnBase: $('returnBase').checked,
-    keyMode: document.querySelector('input[name=km]:checked').value, keyDays: Math.max(1, n('keyDays') || 2),
-    hardWin: document.querySelector('input[name=wm]:checked').value === 'hard', latePen: n('latePen'),
-    baseOrder: $('baseOrder').value, iters: 4000
+    from: $('from').value || '2027-01-04', to: $('to').value || '2027-01-29', sat: $('sat').checked, pause: n('pause'), reserve: n('reserve'),
+    svcBase: n('svcBase'), svcPerTap: Math.max(.5, n('svcPerTap')), useRecorded: $('useRecorded').checked, prioW: n('prioW'),
+    roadFactor: Math.max(1, n('roadFactor')), vUrban: Math.max(10, n('vUrban')), vHwy: Math.max(20, n('vHwy')),
+    lPer100: n('lPer100'), fuelPrice: n('fuelPrice'), hourCost: n('hourCost'), returnBase: $('returnBase').checked, converge: $('converge').checked,
+    keyMode: document.querySelector('input[name=km]:checked').value, earlyDays: Math.max(1, n('earlyDays') || 5),
+    hardWin: document.querySelector('input[name=wm]:checked').value === 'hard', latePen: n('latePen'), iters: 5000
   };
 }
-
-/* ---- cálculo em segundo plano ---- */
+function scenarios(P) {
+  const L = [];
+  const km = { wildcard: 'Keyed as wildcards', early: 'Keyed early in the period', normal: 'Keyed as normal accounts' };
+  for (const k in km) if (k !== P.keyMode) L.push({ key: km[k], params: { keyMode: k } });
+  L.push({ key: P.converge ? 'Free routing (no start-far rule)' : 'Start far, work back to base', params: { converge: !P.converge } });
+  if (rules.some(r => r.on && r.type === 'extra')) L.push({ key: 'Without extra / night blocks', noNight: true, params: {} });
+  if (P.hardWin) L.push({ key: 'Windows as preferences', params: { hardWin: false } });
+  return L;
+}
 function makeWorker() {
   try {
-    const url = URL.createObjectURL(new Blob([$('solver').textContent], { type: 'text/javascript' }));
-    const w = new Worker(url);
-    w.onmessage = e => { if (e.data.req === req) show(e.data); };
-    w.onerror = () => { worker = null; };
+    const w = new Worker(URL.createObjectURL(new Blob([$('solver').textContent], { type: 'text/javascript' })));
+    w.onmessage = e => onMsg(e.data);
     return w;
   } catch (e) { return null; }
 }
-function schedule() { clearTimeout(timer); $('status').textContent = 'Recalculando…'; timer = setTimeout(run, 220); }
+function schedule() { clearTimeout(timer); $('status').textContent = 'Rebuilding the plan…'; timer = setTimeout(run, 250); }
 function run() {
   req++;
-  const msg = { data, params: params(), req };
+  const P = params(), inp = { accounts, techs: techs.map(t => ({ ...t })), rules: rules.map(r => ({ ...r })), params: P };
+  const sc = scenarios(P);
+  scen = { order: sc.map(s => s.key), P };
   if (worker) worker.terminate();
   worker = makeWorker();
-  if (worker) worker.postMessage(msg);
-  else setTimeout(() => { const r = BW.solveAll(msg); r.req = msg.req; show(r); }, 10);
+  if (worker) worker.postMessage({ inp, req, scenarios: sc });
+  else setTimeout(() => { const t0 = Date.now(), p = BWS.solve(inp); p.ms = Date.now() - t0; onMsg({ req, type: 'main', plan: p }); onMsg({ req, type: 'done' }); }, 10);
+}
+function onMsg(d) {
+  if (d.req !== req) return;
+  if (d.type === 'main') { plan = d.plan; plan.P = scen.P; show(); }
+  else if (d.type === 'scen') { scen[d.key] = d; renderScen(); }
+  else if (d.type === 'done') { renderScen(true); }
 }
 
-/* ---- resultado ---- */
-function show(r) {
-  res = r; res.P = params();
-  const D = res.P.days; if (dayF > D) dayF = 0;
-  const b = r.baseline.m, o = r.opt.m;
-  $('status').textContent = `Calculado em ${fmt(r.ms / 1000, 1)} s · ${r.slots} técnico-dias disponíveis · ${data.clients.length} clientes`;
-  const pct = (x, y) => y ? (x - y) / y * 100 : 0;
-  const kmD = pct(o.km, b.km), kpa = pct(o.kmPerAcc, b.kmPerAcc);
-  $('headline').textContent = o.km <= b.km
-    ? `O algoritmo roda ${fmt(Math.abs(kmD))}% menos km e atende ${o.served} contas contra ${b.served}`
-    : `O algoritmo atende ${o.served - b.served} contas a mais, com ${fmt(Math.abs(kpa))}% menos km por conta`;
-  $('subline').textContent = `Ciclo de ${D} dias, ${res.P.techs.filter(t => t.on).length} técnicos. Método atual simulado: ${fmt(b.km)} km, ${b.used} técnico-dias. Otimizado: ${fmt(o.km)} km, ${o.used} técnico-dias — ${b.used - o.used > 0 ? (b.used - o.used) + ' técnico-dias livres para outros serviços.' : 'mesma ocupação da equipe.'}`;
+/* ---------- results ---------- */
+function show() {
+  const m = plan.m, P = plan.P, days = plan.days;
+  if (dayF && !days.includes(dayF)) dayF = '';
+  $('status').textContent = `Built in ${fmt(plan.ms / 1000, 1)} s · ${days.length} working days · ${plan.slots} technician shifts available · ${accounts.length} accounts`;
+  $('headline').textContent = `${m.served} of ${m.due} due accounts scheduled in ${m.used} technician-days`;
+  const avail = plan.slots;
+  $('subline').textContent = `${dlabel(days[0])} – ${dlabel(days[days.length - 1])}. ${fmt(m.km)} km and ${fmt(m.travelH, 1)} h of driving for ${fmt(m.svcH, 1)} h of service — ${fmt(m.travelH / Math.max(1e-9, m.travelH + m.svcH) * 100)}% of field time is on the road. ${avail - m.used} shifts stay free for other work.`;
   const tiles = [
-    ['Km rodados', b.km, o.km, v => fmt(v), true],
-    ['Combustível', b.fuel, o.fuel, money, true],
-    ['Horas ao volante', b.travelH, o.travelH, v => fmt(v, 1) + ' h', true],
-    ['Horas de espera', b.waitH, o.waitH, v => fmt(v, 1) + ' h', true],
-    ['Contas por técnico-dia', b.perDay, o.perDay, v => fmt(v, 1), false],
-    ['Contas não encaixadas', r.baseline.unserved.length, r.opt.unserved.length, v => fmt(v), true]
+    ['Accounts scheduled', `${m.served}<small style="font-size:16px">/${m.due}</small>`, m.unserved ? `${m.unserved} not scheduled` : 'all due accounts placed'],
+    ['Technician-days used', `${m.used}<small style="font-size:16px">/${avail}</small>`, `${fmt(m.perDay, 1)} accounts per day`],
+    ['Km driven', fmt(m.km), `${fmt(m.kmPerAcc, 1)} km per account`],
+    ['Fuel', money(m.fuel), `${fmt(m.fuelL)} L`],
+    ['Driving vs service', `${fmt(m.travelH, 0)} h`, `vs ${fmt(m.svcH, 0)} h on site`],
+    ['Waiting', `${fmt(m.waitH, 1)} h`, m.night ? `${m.night} night visits` : 'for accounts to open']
   ];
-  $('kpis').innerHTML = tiles.map(([l, bv, ov, f, low]) => {
-    const d = bv ? (ov - bv) / bv * 100 : (ov ? 100 : 0), good = low ? ov <= bv : ov >= bv;
-    return `<div class="kpi"><div class="l">${l}</div><div class="v">${f(ov)}</div><div class="b">atual: ${f(bv)} <span class="d ${good ? 'good' : 'bad'}">${bv === ov ? '=' : (d > 0 ? '+' : '−') + fmt(Math.abs(d)) + '%'}</span></div></div>`;
-  }).join('');
-  renderCmp(); renderConv(); renderOrph(); renderDayTabs(); renderLegend();
-  const sol = res[view];
-  if (!sol.routes.some(x => sel && x.tech === sel.tech && x.day === sel.day)) sel = sol.routes[0] ? { tech: sol.routes[0].tech, day: sol.routes[0].day } : null;
+  $('kpis').innerHTML = tiles.map(([l, v, b]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="b">${b}</div></div>`).join('');
+  $('daySel').innerHTML = `<option value="">All days</option>` + days.map(d => { const r = plan.routes.filter(x => x.date === d); return `<option value="${d}" ${d === dayF ? 'selected' : ''}>${dlabel(d)} — ${r.length} route${r.length === 1 ? '' : 's'}</option>`; }).join('');
+  renderTechFilter(); renderLegend(); renderWorkload(); renderUn(); renderScen();
+  if (!plan.routes.some(r => sel && r.tech === sel.tech && r.date === sel.date && r.night === sel.night)) sel = plan.routes[0] ? { tech: plan.routes[0].tech, date: plan.routes[0].date, night: plan.routes[0].night } : null;
   renderSched(); draw(true);
 }
-
-function renderCmp() {
-  const b = res.baseline.m, o = res.opt.m, c = res.conv.m;
-  const rows = [
-    ['Km rodados', 'km', v => fmt(v)], ['Combustível', 'fuel', money], ['Horas ao volante', 'travelH', v => fmt(v, 1) + ' h'],
-    ['Horas de serviço', 'svcH', v => fmt(v, 1) + ' h'], ['Horas de espera', 'waitH', v => fmt(v, 1) + ' h'],
-    ['Técnico-dias usados', 'used', v => fmt(v)], ['Contas atendidas', 'served', v => fmt(v)], ['Km por conta', 'kmPerAcc', v => fmt(v, 1)]
-  ];
-  const ser = [['Atual', b, 'var(--red)'], ['Otimizado', o, 'var(--blue)'], ['Convergindo', c, 'var(--mut)']];
-  $('cmp').innerHTML = rows.map(([l, k, f]) => {
-    const mx = Math.max(b[k], o[k], c[k]) || 1;
-    const d = b[k] ? (o[k] - b[k]) / b[k] * 100 : 0;
-    return `<div><div class="t"><span>${l}</span><span class="mut">${b[k] === o[k] ? '' : (d > 0 ? '+' : '−') + fmt(Math.abs(d)) + '% otimizado × atual'}</span></div>
-      ${ser.map(([n, m, col]) => `<div class="r"><span>${n}</span><div class="tr"><div class="f" style="width:${m[k] / mx * 100}%;background:${col}"></div></div><span class="n">${f(m[k])}</span></div>`).join('')}</div>`;
+function renderScen(done) {
+  if (!plan) return;
+  const cur = { key: 'Current settings', m: plan.m, unserved: plan.m.unserved, cur: true };
+  const rows = [cur].concat(scen.order.map(k => scen[k] ? { key: k, m: scen[k].m, unserved: scen[k].unserved } : { key: k }));
+  const metrics = [['Km driven', 'km', v => fmt(v) + ' km'], ['Technician-days', 'used', v => fmt(v)], ['Driving hours', 'travelH', v => fmt(v, 1) + ' h'], ['Not scheduled', 'unserved', v => fmt(v)]];
+  $('scen').innerHTML = metrics.map(([l, k, f]) => {
+    const vals = rows.filter(r => r.m).map(r => k === 'unserved' ? r.unserved : r.m[k]), mx = Math.max(1e-9, ...vals);
+    return `<div><div class="h"><span>${l}</span></div>${rows.map(r => {
+      if (!r.m) return `<div class="r"><span>${esc(r.key)}</span><span class="small mut">calculating…</span><span></span></div>`;
+      const v = k === 'unserved' ? r.unserved : r.m[k], d = cur.m && !r.cur ? (k === 'unserved' ? v - cur.unserved : cur.m[k] ? (v - cur.m[k]) / cur.m[k] * 100 : 0) : null;
+      const dd = d == null ? '' : k === 'unserved' ? (d ? ` <span class="${d > 0 ? 'bad' : 'good'}">${d > 0 ? '+' : ''}${d}</span>` : '') : Math.abs(d) >= .5 ? ` <span class="${d > 0 ? 'bad' : 'good'}">${d > 0 ? '+' : '−'}${fmt(Math.abs(d))}%</span>` : '';
+      return `<div class="r ${r.cur ? 'cur' : ''}"><span>${esc(r.key)}</span><div class="tr"><div class="f" style="width:${v / mx * 100}%"></div></div><span class="n">${f(v)}${dd}</span></div>`;
+    }).join('')}</div>`;
   }).join('');
 }
-function renderConv() {
-  const o = res.opt.m, c = res.conv.m, d = o.km ? (c.km - o.km) / o.km * 100 : 0;
-  const small = d < 5;
-  $('convCard').innerHTML = `<h2>"Começar pelo mais longe" custa quanto?</h2>
-    <div class="big" style="color:${small ? 'var(--ok)' : 'var(--red)'}">${d >= 0 ? '+' : '−'}${fmt(Math.abs(d), 1)}% km</div>
-    <p style="margin:6px 0 0">Forçando cada rota a sair pelo ponto mais distante e convergir para a base: ${fmt(c.km)} km contra ${fmt(o.km)} km do ótimo livre (${c.km >= o.km ? '+' : '−'}${money(Math.abs(c.fuel - o.fuel))} de combustível no ciclo).
-    ${small ? 'Diferença pequena — a preferência operacional pode ganhar, agora com o número na mão.' : 'Diferença relevante — aqui o número decide a favor do ótimo livre.'}</p>`;
+function renderWorkload() {
+  const pt = plan.perTech, mx = Math.max(1, ...Object.values(pt).map(x => x.hours));
+  $('workload').innerHTML = techs.map((t, i) => {
+    if (!t.on) return '';
+    const x = pt[i] || { days: 0, hours: 0, km: 0 };
+    return `<div class="r"><span><span style="color:${COLORS[i]}">●</span> ${esc(t.name)}</span><div class="wl tr" style="display:block"><div class="f" style="width:${x.hours / mx * 100}%;background:${COLORS[i]}"></div></div><span class="small">${x.days} days · ${fmt(x.hours)} h · ${fmt(x.km)} km</span></div>`;
+  }).join('');
 }
-function renderOrph() {
-  const bu = res.baseline.unserved, place = new Map();
-  res.opt.routes.forEach(r => r.stops.forEach(s => place.set(s.id, { r, s })));
-  const fixed = bu.filter(u => place.has(u.id)).length;
-  const P = res.P;
-  $('orphCard').innerHTML = `<h2>Contas órfãs</h2>
-    <p style="margin:0">${bu.length ? `${bu.length} contas ficam sem rota no método atual${P.keyMode === 'early' ? ' depois que as contas com chave saem das rotas' : ''}. O otimizado encaixa <b>${fixed}</b> delas re-otimizando o resto.` : 'Com estes parâmetros o método atual não deixa contas soltas.'}
-    ${res.opt.unserved.length ? ` O otimizado deixa ${res.opt.unserved.length} de fora — motivos abaixo.` : ''}</p>
-    <ul class="orph">${bu.slice(0, 12).map(u => { const c = byId.get(u.id), p = place.get(u.id);
-      return `<li><span>${esc(c.name)} <span class="mut small">· ${c.taps} torn. · ${esc(c.region)}</span></span><span class="small ${p ? 'good' : 'bad'}">${p ? esc(techs[p.r.tech].name) + ', D' + p.r.day + ' ' + hm(p.s.start) : 'segue fora'}</span></li>`; }).join('')}
-    ${bu.length > 12 ? `<li class="mut small">e mais ${bu.length - 12}…</li>` : ''}
-    ${res.opt.unserved.map(u => `<li><span>${esc(byId.get(u.id).name)}</span><span class="small bad">${esc(u.reason)}</span></li>`).join('')}</ul>`;
+function renderUn() {
+  const un = plan.unserved, nd = plan.notDue;
+  $('unCard').innerHTML = `<h2>Not scheduled</h2>
+    <p style="margin:0">${un.length ? `${un.length} due account${un.length > 1 ? 's' : ''} could not be placed:` : 'Every account due in this period has a route.'}${nd.length ? ` ${nd.length} more ${nd.length > 1 ? 'are' : 'is'} not due yet (less than the minimum gap since the last visit).` : ''}</p>
+    <ul class="list">${un.map(u => { const a = byId.get(u.id); return `<li><span>${esc(a.name)} <span class="small mut">· ${a.taps} taps · ${esc(a.label)}</span></span><span class="small bad" style="max-width:240px;text-align:right">${esc(u.reason)}</span></li>`; }).join('')}
+    ${nd.slice(0, 8).map(u => `<li><span>${esc(byId.get(u.id).name)}</span><span class="small mut">due from ${dlabel(u.from)}</span></li>`).join('')}</ul>`;
 }
 
-/* ---- abas ---- */
-function renderDayTabs() {
-  const D = res.P.days;
-  $('dayTabs').innerHTML = [0].concat(Array.from({ length: D }, (_, i) => i + 1)).map(d => `<button data-d="${d}" aria-pressed="${dayF === d}">${d ? 'D' + d : 'Todos os dias'}</button>`).join('');
+/* ---------- filters ---------- */
+function renderTechFilter() {
+  $('techFilter').innerHTML = `<button type="button" data-t="-1" aria-pressed="${techF === -1}">Everyone</button>` + techs.map((t, i) => t.on ? `<button type="button" data-t="${i}" aria-pressed="${techF === i}"><span style="color:${COLORS[i]}">●</span> ${esc(t.name)}</button>` : '').join('');
 }
-$('dayTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; dayF = +b.dataset.d; renderDayTabs(); draw(true); });
-$('viewTabs').addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return; view = b.dataset.v;
-  $('viewTabs').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
-  const sol = res[view];
-  if (!sol.routes.some(x => sel && x.tech === sel.tech && x.day === sel.day)) sel = sol.routes[0] ? { tech: sol.routes[0].tech, day: sol.routes[0].day } : null;
-  renderSched(); draw(true);
-});
+$('techFilter').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; techF = +b.dataset.t; renderTechFilter(); draw(true); });
+$('daySel').addEventListener('change', e => { dayF = e.target.value; draw(true); });
+const stepDay = k => { const d = [''].concat(plan.days), i = d.indexOf(dayF); dayF = d[(i + k + d.length) % d.length]; $('daySel').value = dayF; draw(true); };
+$('dPrev').addEventListener('click', () => stepDay(-1));
+$('dNext').addEventListener('click', () => stepDay(1));
 function renderLegend() {
   $('legend').innerHTML = techs.map((t, i) => t.on ? `<span><i style="background:${COLORS[i]}"></i>${esc(t.name)}</span>` : '').join('') +
-    `<span><i style="border:2px solid var(--red);background:transparent"></i>Sem rota</span><span><i style="background:#fff;border:3px solid #10131a"></i>Conta com chave</span><span class="mut">Círculo maior = mais torneiras · linha tracejada = volta à base</span>`;
+    `<span><i style="background:#fff;border:3px solid #10131a"></i>Keyed (wildcard)</span><span><i style="border:2px solid var(--red)"></i>Not scheduled</span><span>Bigger circle = more taps · dashed line = back to base</span>`;
 }
 
-/* ---- escala ---- */
-const VIEWNAME = { opt: 'otimizado', baseline: 'método atual', conv: 'otimizado convergindo à base' };
+/* ---------- schedule grid ---------- */
 function renderSched() {
-  if (!res) return;
-  const sol = res[view], D = res.P.days;
-  $('schedTitle').textContent = 'Escala do ciclo — ' + VIEWNAME[view];
-  const get = (t, d) => sol.routes.find(r => r.tech === t && r.day === d);
-  $('sched').innerHTML = `<thead><tr><th>Técnico</th>${Array.from({ length: D }, (_, d) => `<th>Dia ${d + 1}</th>`).join('')}</tr></thead><tbody>` +
-    techs.map((t, i) => t.on ? `<tr><th><span style="color:${COLORS[i]}">●</span> ${esc(t.name)}</th>${Array.from({ length: D }, (_, d) => {
-      const r = get(i, d + 1);
-      if (!r) return `<td class="mut">${t.days[d] ? 'livre' : 'folga'}</td>`;
-      const on = sel && sel.tech === i && sel.day === d + 1;
-      return `<td><button data-t="${i}" data-d="${d + 1}" aria-pressed="${on}"><b>${r.stops.length} paradas</b><br>${fmt(r.km)} km · volta ${hm(r.finish)}</button></td>`;
+  const days = plan.days, P = plan.P;
+  const avail = (ti, d) => BWS.blocks([{ ...techs[ti], on: true }], rules.map(r => ({ ...r, tech: r.tech === techs[ti].name ? techs[ti].name : '\u0000' })), [BWS.dnum(d)], P);
+  $('sched').innerHTML = `<thead><tr><th>Technician</th>${days.map(d => `<th>${dlabel(d)}</th>`).join('')}</tr></thead><tbody>` +
+    techs.map((t, i) => t.on ? `<tr><th><span style="color:${COLORS[i]}">●</span> ${esc(t.name)}</th>${days.map(d => {
+      const rs = plan.routes.filter(r => r.tech === i && r.date === d), bl = avail(i, d);
+      if (!rs.length) return `<td class="${bl.length ? 'mut' : 'off'}">${bl.length ? 'free' : 'off'}</td>`;
+      return `<td>${rs.map(r => { const on = sel && sel.tech === i && sel.date === d && sel.night === r.night;
+        return `<button type="button" data-t="${i}" data-d="${d}" data-n="${r.night ? 1 : 0}" aria-pressed="${on}"><b>${r.stops.length} stops</b>${r.night ? '<span class="nt">night</span>' : ''}<br>${fmt(r.km)} km · ${hm(r.finish)}</button>`; }).join('')}</td>`;
     }).join('')}</tr>` : '').join('') + '</tbody>';
   renderStops();
 }
 $('sched').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  sel = { tech: +b.dataset.t, day: +b.dataset.d };
-  if (dayF && dayF !== sel.day) { dayF = sel.day; renderDayTabs(); }
+  sel = { tech: +b.dataset.t, date: b.dataset.d, night: b.dataset.n === '1' };
+  dayF = sel.date; $('daySel').value = dayF;
   renderSched(); draw(false); focusRoute();
 });
 function renderStops() {
-  const sol = res[view];
-  const r = sel && sol.routes.find(x => x.tech === sel.tech && x.day === sel.day);
-  if (!r) { $('routeTitle').textContent = 'Nenhuma rota selecionada'; $('stops').innerHTML = ''; return; }
-  $('routeTitle').textContent = `${techs[r.tech].name} · Dia ${r.day} — sai ${hm(r.depart)}, volta ${hm(r.finish)} · ${fmt(r.km)} km · ${fmt(r.travel / 60, 1)} h ao volante`;
+  const r = sel && plan.routes.find(x => x.tech === sel.tech && x.date === sel.date && x.night === sel.night);
+  if (!r) { $('routeTitle').textContent = 'No route selected'; $('stops').innerHTML = ''; return; }
+  $('routeTitle').textContent = `${techs[r.tech].name} · ${dlabel(r.date)}${r.night ? ' (night)' : ''} — leaves ${hm(r.depart)}, back ${hm(r.finish)} · ${fmt(r.km)} km · ${fmt(r.travel / 60, 1)} h driving`;
   $('stops').innerHTML = r.stops.map(s => {
-    const c = byId.get(s.id);
-    return `<li><span><b>${hm(s.start)}</b>–${hm(s.end)}</span><span>${esc(c.name)} <span class="pill">${c.taps} torn.</span>${c.key ? '<span class="pill k">chave</span>' : ''}<br><span class="small mut">${esc(c.addr)} · janela ${hm(c.win[0])}–${hm(c.win[1])}${s.wait > 0.5 ? ` · espera ${fmt(s.wait)} min` : ''}${s.late > 0.5 ? ` · <span class="bad">atraso ${fmt(s.late)} min</span>` : ''}</span></span><span class="small mut">${fmt(s.leg, 1)} km</span></li>`;
-  }).join('') + (r.back ? `<li><span><b>${hm(r.finish)}</b></span><span>Volta à base</span><span class="small mut">${fmt(r.back, 1)} km</span></li>` : '');
+    const a = byId.get(s.id);
+    return `<li><span><b>${hm(s.start)}</b><br><span class="small mut">to ${hm(s.end)}</span></span><span>${esc(a.name)} <span class="pill">${a.taps} taps</span>${a.keyed ? '<span class="pill k">keyed</span>' : ''}${a.crew2 ? '<span class="pill">2-person job</span>' : ''}<br><span class="small mut">${esc(a.area)} · ${esc(a.label)}${s.wait > .5 ? ` · waits ${fmt(s.wait)} min` : ''}${s.late > .5 ? ` · <span class="bad">${fmt(s.late)} min late</span>` : ''}</span></span><span class="small mut">${fmt(s.leg, 1)} km</span></li>`;
+  }).join('') + (r.back ? `<li><span><b>${hm(r.finish)}</b></span><span>Back at base</span><span class="small mut">${fmt(r.back, 1)} km</span></li>` : '');
 }
 
-/* ---- mapa ---- */
-const map = L.map('map', { zoomControl: true, attributionControl: true, preferCanvas: true }).setView([51.05, -114.03], 10);
-// fundo esquemático (funciona mesmo onde as imagens do mapa de ruas são bloqueadas)
+/* ---------- map ---------- */
+const map = L.map('map', { preferCanvas: true }).setView([51.05, -114.05], 10);
 const sk = L.layerGroup().addTo(map);
-const road = (pts, w) => L.polyline(pts, { color: '#c9ced8', weight: w, interactive: false }).addTo(sk);
-L.polyline([[51.17, -114.32], [51.12, -114.24], [51.095, -114.19], [51.075, -114.14], [51.06, -114.10], [51.053, -114.07], [51.047, -114.04], [51.035, -114.03], [51.0, -114.02], [50.95, -114.01], [50.90, -113.99], [50.85, -113.97]], { color: '#9ec3e6', weight: 4, interactive: false }).addTo(sk);
-road([[51.30, -114.01], [51.20, -114.02], [51.13, -114.035], [51.08, -114.04], [51.05, -114.04], [51.01, -114.03], [50.97, -114.02], [50.92, -114.00], [50.86, -113.98], [50.78, -113.98], [50.72, -113.97]], 4);
-road([[51.09, -114.47], [51.08, -114.30], [51.08, -114.20], [51.068, -114.10], [51.067, -114.04], [51.06, -113.95], [51.05, -113.82], [51.04, -113.60], [51.04, -113.40]], 4);
-road([[51.19, -114.47], [51.17, -114.35], [51.13, -114.25]], 3);
-road([[50.985, -114.22], [50.987, -114.10], [50.985, -114.0], [50.985, -113.93]], 3);
-road([[51.17, -114.06], [51.16, -114.20], [51.10, -114.25], [51.03, -114.24], [50.96, -114.20], [50.90, -114.12], [50.88, -114.03], [50.90, -113.94], [50.98, -113.91], [51.07, -113.91], [51.15, -113.94], [51.17, -114.06]], 3);
-[['Calgary', 51.10, -114.16], ['Airdrie', 51.31, -114.02], ['Cochrane', 51.205, -114.47], ['Chestermere', 51.065, -113.82], ['Okotoks', 50.71, -113.975], ['Strathmore', 51.055, -113.40]].forEach(([t, la, lo]) =>
+const line = (pts, w, c) => L.polyline(pts, { color: c || '#c9ced8', weight: w, interactive: false }).addTo(sk);
+line([[51.17, -114.32], [51.12, -114.24], [51.095, -114.19], [51.075, -114.14], [51.06, -114.10], [51.053, -114.07], [51.047, -114.04], [51.035, -114.03], [51.0, -114.02], [50.95, -114.01], [50.90, -113.99], [50.85, -113.97]], 4, '#9ec3e6');
+line([[51.80, -114.10], [51.66, -114.12], [51.565, -114.09], [51.43, -114.03], [51.30, -114.01], [51.20, -114.02], [51.13, -114.035], [51.08, -114.04], [51.05, -114.04], [51.01, -114.03], [50.97, -114.02], [50.92, -114.00], [50.86, -113.98], [50.78, -113.98], [50.72, -113.97], [50.58, -113.87]], 4);
+line([[51.09, -114.47], [51.08, -114.30], [51.08, -114.20], [51.068, -114.10], [51.067, -114.04], [51.06, -113.95], [51.05, -113.82], [51.04, -113.60], [51.04, -113.40]], 4);
+line([[51.19, -114.47], [51.17, -114.35], [51.13, -114.25]], 3);
+line([[50.985, -114.22], [50.987, -114.10], [50.985, -114.0], [50.985, -113.93]], 3);
+line([[51.17, -114.06], [51.16, -114.20], [51.10, -114.25], [51.03, -114.24], [50.96, -114.20], [50.90, -114.12], [50.88, -114.03], [50.90, -113.94], [50.98, -113.91], [51.07, -113.91], [51.15, -113.94], [51.17, -114.06]], 3);
+[['Calgary', 51.10, -114.17], ['Airdrie', 51.31, -114.02], ['Cochrane', 51.205, -114.47], ['Chestermere', 51.065, -113.82], ['Okotoks', 50.71, -113.975], ['Strathmore', 51.055, -113.40], ['High River', 50.565, -113.87], ['Crossfield', 51.43, -114.0], ['Carstairs', 51.565, -114.06], ['Didsbury', 51.665, -114.10], ['Olds', 51.80, -114.07]].forEach(([t, la, lo]) =>
   L.marker([la, lo], { icon: L.divIcon({ className: '', html: `<span class="lbl">${t}</span>`, iconSize: [0, 0] }), interactive: false, keyboard: false }).addTo(sk));
 let tileFail = 0;
 const tiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { subdomains: 'abcd', maxZoom: 18, attribution: '© OpenStreetMap, © CARTO' });
-tiles.on('tileerror', () => { if (++tileFail === 4) $('tilenote').textContent = 'Mapa de ruas indisponível neste visualizador — mostrando o mapa esquemático (rodovias, rio Bow e cidades). No GitHub Pages aparece o mapa completo.'; });
+tiles.on('tileerror', () => { if (++tileFail === 4) $('tilenote').textContent = 'Street map unavailable in this viewer — showing a simplified map (highways, Bow River, towns). The GitHub Pages version shows the full street map.'; });
 tiles.on('tileload', () => sk.remove());
 tiles.addTo(map);
 const layer = L.layerGroup().addTo(map);
-L.marker([BW.BASE.lat, BW.BASE.lng], { icon: L.divIcon({ className: 'bw', html: 'BW', iconSize: [30, 22] }), zIndexOffset: 1000 }).bindPopup(`<b>${BW.BASE.name}</b><br>${BW.BASE.addr}`).addTo(map);
+L.marker([BWS.BASE.lat, BWS.BASE.lng], { icon: L.divIcon({ className: 'bw', html: 'BW', iconSize: [30, 22] }), zIndexOffset: 1000 }).bindPopup(`<b>${BWS.BASE.name}</b><br>${BWS.BASE.addr}`).addTo(map);
 let routeLines = [];
-
 function draw(fit) {
-  if (!res) return;
+  if (!plan) return;
   layer.clearLayers(); routeLines = [];
-  const sol = res[view], assign = new Map();
-  sol.routes.forEach(r => r.stops.forEach((s, k) => assign.set(s.id, { r, s, k })));
-  const un = new Set(sol.unserved.map(u => u.id));
-  const bounds = [[BW.BASE.lat, BW.BASE.lng]];
-  sol.routes.forEach(r => {
-    const vis = !dayF || r.day === dayF; if (!vis) return;
-    const isSel = sel && sel.tech === r.tech && sel.day === r.day;
-    const pts = [[BW.BASE.lat, BW.BASE.lng]].concat(r.stops.map(s => { const c = byId.get(s.id); return [c.lat, c.lng]; }));
-    pts.forEach(p => bounds.push(p));
-    const op = sel && dayF ? (isSel ? .95 : .35) : .8;
-    const ln = L.polyline(pts, { color: COLORS[r.tech], weight: isSel ? 5 : 3, opacity: op }).addTo(layer);
-    if (r.back) L.polyline([pts[pts.length - 1], pts[0]], { color: COLORS[r.tech], weight: 2, opacity: op * .7, dashArray: '5 6' }).addTo(layer);
-    ln.on('click', () => { sel = { tech: r.tech, day: r.day }; renderSched(); draw(false); });
+  const assign = new Map(), un = new Set(plan.unserved.map(u => u.id)), nd = new Set(plan.notDue.map(u => u.id));
+  plan.routes.forEach(r => r.stops.forEach((s, k) => assign.set(s.id, { r, s, k })));
+  const vis = r => (!dayF || r.date === dayF) && (techF < 0 || r.tech === techF);
+  const pts = [[BWS.BASE.lat, BWS.BASE.lng]];
+  plan.routes.forEach(r => {
+    if (!vis(r) || !dayF) return;
+    const isSel = sel && sel.tech === r.tech && sel.date === r.date && sel.night === r.night;
+    const ll = [[BWS.BASE.lat, BWS.BASE.lng]].concat(r.stops.map(s => { const a = byId.get(s.id); return [a.lat, a.lng]; }));
+    ll.forEach(p => pts.push(p));
+    const op = sel && sel.date === dayF ? (isSel ? .95 : .4) : .85;
+    const ln = L.polyline(ll, { color: COLORS[r.tech], weight: isSel ? 5 : 3, opacity: op, dashArray: r.night ? '2 6' : null }).addTo(layer);
+    if (r.back) L.polyline([ll[ll.length - 1], ll[0]], { color: COLORS[r.tech], weight: 2, opacity: op * .7, dashArray: '5 6' }).addTo(layer);
+    ln.on('click', () => { sel = { tech: r.tech, date: r.date, night: r.night }; renderSched(); draw(false); });
     routeLines.push({ r, ln });
   });
-  data.clients.forEach(c => {
-    const a = assign.get(c.id), rad = 4 + Math.sqrt(c.taps) * 1.5;
+  accounts.forEach(a => {
+    const x = assign.get(a.id), rad = 4 + Math.sqrt(a.taps || 1) * 1.4;
     let o;
-    if (un.has(c.id)) o = { radius: rad, color: '#c1121f', weight: 2.5, fillOpacity: 0.05 };
-    else if (a && (!dayF || a.r.day === dayF)) o = { radius: rad, color: c.key ? '#10131a' : '#fff', weight: c.key ? 3 : 1.5, fillColor: COLORS[a.r.tech], fillOpacity: .95 };
+    if (un.has(a.id)) o = { radius: rad, color: '#c1121f', weight: 2.5, fillOpacity: .05 };
+    else if (x && vis(x.r)) o = { radius: rad, color: a.keyed ? '#10131a' : '#fff', weight: a.keyed ? 3 : 1.5, fillColor: COLORS[x.r.tech], fillOpacity: .95 };
     else o = { radius: 3, color: '#8a90a0', weight: 1, fillColor: '#c3c8d2', fillOpacity: .8 };
-    const where = a ? `${esc(techs[a.r.tech].name)}, dia ${a.r.day}, parada ${a.k + 1} às ${hm(a.s.start)}` : '<span style="color:#c1121f">sem rota</span>';
-    L.circleMarker([c.lat, c.lng], o).bindPopup(`<b>${esc(c.name)}</b><br>${esc(c.type)} · ${c.taps} torneiras${c.key ? ' · <b>chave</b>' : ''}<br>${esc(c.addr)}<br>Janela ${hm(c.win[0])}–${hm(c.win[1])} · freq. ${c.freq}×/mês<br>${where}`).addTo(layer);
+    if (!dayF && x && vis(x.r)) pts.push([a.lat, a.lng]);
+    const where = x ? `${esc(techs[x.r.tech].name)}, ${dlabel(x.r.date)}${x.r.night ? ' (night)' : ''}, stop ${x.k + 1} at ${hm(x.s.start)}` : nd.has(a.id) ? 'not due in this period' : '<span style="color:#c1121f">not scheduled</span>';
+    L.circleMarker([a.lat, a.lng], o).bindPopup(`<b>${esc(a.name)}</b><br>${esc(a.area)} · ${a.taps} taps${a.keyed ? ' · <b>keyed</b>' : ''}<br>${esc(a.label)}<br>Last visit ${esc(a.last)}${a.svc ? ` · recorded service ${a.svc} min` : ''}<br>${where}`).addTo(layer);
   });
-  if (fit) map.fitBounds(dayF ? bounds : data.clients.map(c => [c.lat, c.lng]).concat([[BW.BASE.lat, BW.BASE.lng]]), { padding: [20, 20] });
+  if (fit) {
+    let b = pts;
+    if (!dayF) b = pts.filter(p => p[0] < 51.35); // keep Calgary in view; the Olds-area accounts are off to the north
+    if (b.length > 1) map.fitBounds(b, { padding: [24, 24], maxZoom: 13 });
+  }
 }
 function focusRoute() {
-  const x = routeLines.find(o => sel && o.r.tech === sel.tech && o.r.day === sel.day);
-  if (x) map.fitBounds(x.ln.getBounds(), { padding: [40, 40], maxZoom: 13 });
+  const x = routeLines.find(o => sel && o.r.tech === sel.tech && o.r.date === sel.date && o.r.night === sel.night);
+  if (x) map.fitBounds(x.ln.getBounds().extend([BWS.BASE.lat, BWS.BASE.lng]), { padding: [40, 40], maxZoom: 13 });
   $('map').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
-/* ---- tabela de clientes ---- */
-function renderClients() {
-  $('ctab').innerHTML = '<thead><tr><th>#</th><th>Nome</th><th>Tipo</th><th>Região</th><th>Torn.</th><th>Chave</th><th>Janela</th><th>Freq.</th><th>Endereço</th></tr></thead><tbody>' +
-    data.clients.map(c => `<tr><td class="n">${c.id}</td><td>${esc(c.name)}</td><td>${esc(c.type)}</td><td>${esc(c.region)}</td><td class="n">${c.taps}</td><td>${c.key ? 'sim' : ''}</td><td>${hm(c.win[0])}–${hm(c.win[1])}</td><td>${c.freq}×</td><td>${esc(c.addr)}</td></tr>`).join('') + '</tbody>';
+/* ---------- accounts table ---------- */
+function renderAccounts() {
+  const k = accounts.filter(a => a.keyed).length;
+  $('accSum').textContent = `The ${accounts.length} accounts — ${k} keyed`;
+  $('ctab').innerHTML = '<thead><tr><th>#</th><th>Account</th><th>Area</th><th>Taps</th><th>Time rule</th><th>Service</th><th>Last visit</th><th>Visit gap</th><th>Source</th></tr></thead><tbody>' +
+    accounts.map(a => `<tr><td class="n">${a.id}</td><td>${esc(a.name)}${a.keyed ? ' <span class="pill k">keyed</span>' : ''}${a.group && !a.keyed ? `<br><span class="small mut">usually after ${esc(a.group)}</span>` : ''}</td><td>${esc(a.area)}</td><td class="n">${a.taps}</td><td>${esc(a.label)}${a.recEarliest && a.recAvg ? `<br><span class="small mut">recorded: earliest ${hm(BWS.tmin(a.recEarliest))}, avg ${hm(BWS.tmin(a.recAvg))}</span>` : ''}</td><td class="n">${a.svc ? a.svc + ' min' : 'formula'}</td><td>${esc(a.last)}</td><td>${a.minGap}–${a.maxGap} d</td><td>${a.src === 'sheet' ? 'Keyed sheet' : a.src === 'pattern' ? 'Real pattern' : a.src === 'sample' ? 'Sample' : esc(a.src)}</td></tr>`).join('') + '</tbody>';
 }
 
-/* ---- ligações ---- */
-document.querySelectorAll('aside input:not([data-t]), aside select').forEach(el => el.addEventListener('input', () => {
-  if (el.id === 'days') renderTechs();
-  if (el.id === 'seed') { setData(+el.value || 7); }
-  schedule();
-}));
-$('reseed').addEventListener('click', () => { const s = 1 + Math.floor(Math.random() * 9999); $('seed').value = s; setData(s); schedule(); });
-$('reset').addEventListener('click', () => {
-  const v = { days: 5, pause: 30, keyDays: 2, latePen: 1.5, svcBase: 15, svcPerTap: 4, prioW: 1, roadFactor: 1.35, vUrban: 35, vHwy: 85, lPer100: 13.5, fuelPrice: 1.45, hourCost: 35, seed: 7 };
-  for (const k in v) $(k).value = v[k];
-  $('returnBase').checked = true; $('baseOrder').value = 'size';
-  document.querySelector('input[name=km][value=flex]').checked = true; document.querySelector('input[name=wm][value=hard]').checked = true;
-  defaults(); renderTechs(); setData(7); schedule();
+/* ---------- wiring ---------- */
+document.querySelectorAll('aside fieldset input:not([data-t]):not([type=file]), aside fieldset select').forEach(el => {
+  if (el.closest('.addrule') || el.closest('#rules')) return;
+  el.addEventListener('change', schedule);
 });
-renderTechs(); renderClients(); renderLegend(); run();
+$('reset').addEventListener('click', () => {
+  techs = DEF_TECHS.map(t => ({ ...t })); rules = DEF_RULES.map(r => ({ ...r })); accounts = DEFAULT_ACCOUNTS; byId = new Map(accounts.map(a => [a.id, a]));
+  store.set('techs', null); store.set('rules', null);
+  const v = { from: '2027-01-04', to: '2027-01-29', pause: 30, reserve: 30, earlyDays: 5, latePen: 1.5, svcBase: 35, svcPerTap: 5.5, prioW: 1, roadFactor: 1.35, vUrban: 35, vHwy: 90, lPer100: 13.5, fuelPrice: 1.45, hourCost: 35 };
+  for (const k in v) $(k).value = v[k];
+  ['sat', 'converge'].forEach(id => $(id).checked = false); ['useRecorded', 'returnBase'].forEach(id => $(id).checked = true);
+  document.querySelector('input[name=km][value=wildcard]').checked = true; document.querySelector('input[name=wm][value=hard]').checked = true;
+  $('dataTag').textContent = DATA_NOTE;
+  $('accMsg').textContent = '';
+  renderTechs(); renderRules(); renderAccounts(); schedule();
+});
+renderTechs(); renderRules(); renderRDays(); renderAccounts(); run();
 }
 </script>
 </body>
