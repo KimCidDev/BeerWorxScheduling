@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beerworx — roteirização de manutenção</title>
+<meta name="claude:search" content="Prova de conceito de roteirização para manutenção de linhas de chopp em Calgary: 100 clientes sintéticos, quatro técnicos, janelas de horário e contas com chave. Ajuste parâmetros à esquerda e veja rotas otimizadas no mapa, comparadas ao método manual simulado em km, combustível e horas. Planejador de rotas VRPTW, escala de técnicos, otimização logística.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1217);--ink:light-dark(#10131a,#e9ebf1);--mut:light-dark(#5a6070,#9ba3b4);--line:light-dark(#e2e5ea,#272c36);--panel:light-dark(#f5f6f8,#161a22);--red:light-dark(#c1121f,#ff6670);--blue:light-dark(#0b4f8a,#64aefc);--ok:light-dark(#0f7b5f,#3fd1a2)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Literata,Georgia,serif;font-weight:600;line-height:1.1;margin:0}
+h2{font-size:24px;margin-bottom:10px}
+.wrap{max-width:1400px;margin:0 auto;padding:0 18px}
+.mut{color:var(--mut)}.small{font-size:13px}
+.scroll{overflow-x:auto}
+button,input,select{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{border-bottom:1px solid var(--line);padding:22px 0 18px}
+header h1{font-size:clamp(28px,4vw,44px)}
+header p{margin:8px 0 0;max-width:72ch;color:var(--mut)}
+.tag{display:inline-block;font-size:13px;padding:2px 9px;border-radius:99px;background:var(--panel);border:1px solid var(--line);margin-top:10px}
+</style>
+<header><div class="wrap">
+  <h1 id="headline">Rotas de manutenção montadas por algoritmo</h1>
+  <p id="subline">Mesmos 100 clientes, mesma equipe, mesmo ciclo: o método atual de escala simulado ao lado das rotas otimizadas. Mude qualquer parâmetro à esquerda e tudo é recalculado.</p>
+  <span class="tag">Dados sintéticos — nenhum cliente real. Base: Beer Worx Inc., 1259 Highfield Cres SE.</span>
+</div></header>
+
+<style>
+.grid{display:grid;grid-template-columns:330px minmax(0,1fr);gap:22px;padding-top:18px;padding-bottom:40px}
+@media(max-width:980px){.grid{grid-template-columns:minmax(0,1fr)}aside{order:2}}
+aside{align-self:start;position:sticky;top:10px;max-height:calc(100vh - 20px);overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+@media(max-width:980px){aside{position:static;max-height:none}}
+fieldset{border:0;border-bottom:1px solid var(--line);margin:0;padding:12px 14px}
+legend{font-weight:600;font-size:14px;padding:0;margin-bottom:6px;float:left;width:100%}
+fieldset>*:nth-child(2){clear:both}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:5px 0;font-size:14px}
+.row input[type=number]{width:82px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);font-size:16px}
+.row select{padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);max-width:180px;font-size:15px}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.tech{border:1px solid var(--line);border-radius:9px;padding:7px 8px;margin:6px 0;background:var(--bg)}
+.tech .top{display:flex;align-items:center;gap:7px}
+.tech .dot{width:12px;height:12px;border-radius:50%;flex:none}
+.tech input[type=text]{flex:1;border:0;background:transparent;font-weight:600;font-size:16px;padding:4px 0}
+.tech input[type=time]{border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:3px 5px;font-size:15px}
+.tech .hrs{display:flex;gap:6px;align-items:center;font-size:13px;margin:4px 0;flex-wrap:wrap}
+.days{display:flex;flex-wrap:wrap;gap:4px}
+.days button{min-width:34px;height:30px;border-radius:6px;border:1px solid var(--line);background:var(--panel);font-size:13px;cursor:pointer}
+.days button[aria-pressed=true]{background:var(--blue);color:#fff;border-color:var(--blue)}
+.seg{display:grid;gap:4px;margin-top:4px}
+.seg label{display:flex;gap:8px;align-items:flex-start;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:14px;cursor:pointer}
+.seg label:has(input:checked){border-color:var(--blue);box-shadow:inset 3px 0 0 var(--blue)}
+.seg small{display:block;color:var(--mut);font-size:13px}
+.btn{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:8px 12px;cursor:pointer;min-height:40px}
+.btn.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+</style>
+<div class="wrap grid">
+<aside aria-label="Parâmetros">
+  <fieldset><legend>Equipe e jornada</legend>
+    <div class="row"><span>Dias úteis no ciclo</span><input type="number" id="days" min="2" max="10" value="5"></div>
+    <div class="row"><span>Pausa (min)</span><input type="number" id="pause" min="0" max="90" step="5" value="30"></div>
+    <div id="techs"></div>
+  </fieldset>
+  <fieldset><legend>Contas com chave</legend>
+    <div class="seg" id="keyMode">
+      <label><input type="radio" name="km" value="flex" checked><span>Preenchimento flexível<small>Sem horário: o algoritmo encaixa cedo, antes da abertura, ou em buracos da rota.</small></span></label>
+      <label><input type="radio" name="km" value="early"><span>Antecipar no início do ciclo<small>Todas feitas nos primeiros <input type="number" id="keyDays" min="1" max="5" value="2" style="width:46px;padding:2px 4px;border:1px solid var(--line);border-radius:5px;background:var(--bg)"> dias; o resto é re-otimizado.</small></span></label>
+      <label><input type="radio" name="km" value="normal"><span>Conta normal<small>Ignora a chave: respeita o horário de funcionamento.</small></span></label>
+    </div>
+  </fieldset>
+  <fieldset><legend>Janelas de horário</legend>
+    <div class="seg" id="winMode">
+      <label><input type="radio" name="wm" value="hard" checked><span>Restrição dura<small>Nunca chega fora da janela do cliente.</small></span></label>
+      <label><input type="radio" name="wm" value="soft"><span>Preferência com multa<small>Pode atrasar, pagando a multa por minuto abaixo.</small></span></label>
+    </div>
+    <div class="row"><span>Multa por minuto de atraso ($)</span><input type="number" id="latePen" min="0" step="0.5" value="1.5"></div>
+  </fieldset>
+  <fieldset><legend>Serviço</legend>
+    <div class="row"><span>Minutos fixos por visita</span><input type="number" id="svcBase" min="0" max="60" value="15"></div>
+    <div class="row"><span>Minutos por torneira</span><input type="number" id="svcPerTap" min="1" max="15" step="0.5" value="4"></div>
+    <div class="row"><span>Peso de prioridade por torneira</span><input type="number" id="prioW" min="0" max="5" step="0.5" value="1"></div>
+  </fieldset>
+  <fieldset><legend>Deslocamento e custo</legend>
+    <div class="row"><span>Fator viário (× linha reta)</span><input type="number" id="roadFactor" min="1" max="2" step="0.05" value="1.35"></div>
+    <div class="row"><span>Velocidade urbana (km/h)</span><input type="number" id="vUrban" min="15" max="70" value="35"></div>
+    <div class="row"><span>Velocidade rodovia (km/h)</span><input type="number" id="vHwy" min="40" max="110" value="85"></div>
+    <div class="row"><span>Consumo (L/100 km)</span><input type="number" id="lPer100" min="5" max="30" step="0.5" value="13.5"></div>
+    <div class="row"><span>Preço do litro ($)</span><input type="number" id="fuelPrice" min="0.5" max="3" step="0.05" value="1.45"></div>
+    <div class="row"><span>Custo hora técnico ($)</span><input type="number" id="hourCost" min="0" max="120" value="35"></div>
+    <div class="row"><span>Retorno obrigatório à base</span><input type="checkbox" id="returnBase" checked style="width:22px;height:22px"></div>
+  </fieldset>
+  <fieldset><legend>Simulação do método atual</legend>
+    <div class="row"><span>Ordem dentro da região</span><select id="baseOrder"><option value="size">Maior primeiro</option><option value="near">Maior primeiro + proximidade</option></select></div>
+    <p class="small mut" style="margin:6px 0 0">Um técnico por região por dia, contas grandes primeiro, sobra de jornada vai para a região vizinha. "Proximidade" é a versão mais generosa do método manual.</p>
+  </fieldset>
+  <fieldset style="border:0"><legend>Dados sintéticos</legend>
+    <div class="row"><span>Semente</span><input type="number" id="seed" min="1" max="9999" value="7"></div>
+    <div class="row"><button class="btn" id="reseed" type="button">Sortear outros 100 clientes</button><button class="btn" id="reset" type="button">Restaurar padrão</button></div>
+  </fieldset>
+</aside>
+
+<main>
+<style>
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.kpi{border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.kpi .l{font-size:13px;color:var(--mut)}
+.kpi .v{font-family:Literata,serif;font-size:30px;font-weight:600;line-height:1.1;margin-top:2px;color:var(--blue)}
+.kpi .b{font-size:13px;color:var(--mut)}
+.kpi .d{font-size:13px;font-weight:600}
+.good{color:var(--ok)}.bad{color:var(--red)}
+#status{font-size:13px;color:var(--mut);min-height:20px;margin:6px 0}
+</style>
+<section aria-label="Resultado">
+  <div class="kpis" id="kpis"></div>
+  <div id="status">Calculando…</div>
+</section>
+
+<style>
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:8px 0}
+.tabs{display:flex;flex-wrap:wrap;gap:4px}
+.tabs button{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:7px 11px;min-height:38px;cursor:pointer;font-size:14px}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#map{height:clamp(380px,60vh,620px);border-radius:12px;border:1px solid var(--line);background:#eef0f3}
+.leaflet-container{font:13px Inter,system-ui,sans-serif}
+.lbl{font:600 12px Inter,sans-serif;color:#556;white-space:nowrap;text-shadow:0 0 3px #fff,0 0 3px #fff}
+.bw{background:#10131a;color:#fff;font:700 11px Inter,sans-serif;border-radius:5px;display:grid;place-items:center;border:2px solid #fff}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:13px;color:var(--mut);margin-top:8px}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+#tilenote{font-size:13px;color:var(--mut);margin-top:4px}
+</style>
+<section aria-label="Mapa" style="margin-top:8px">
+  <div class="bar">
+    <div class="tabs" id="viewTabs">
+      <button data-v="opt" aria-pressed="true">Otimizado</button>
+      <button data-v="baseline" aria-pressed="false">Método atual</button>
+      <button data-v="conv" aria-pressed="false">Otimizado convergindo à base</button>
+    </div>
+    <div class="tabs" id="dayTabs"></div>
+  </div>
+  <div id="map" role="img" aria-label="Mapa das rotas"></div>
+  <div class="legend" id="legend"></div>
+  <div id="tilenote"></div>
+</section>
+
+<style>
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:22px;margin-top:28px}
+.card{border:1px solid var(--line);border-radius:12px;padding:16px}
+.cmp{display:grid;gap:12px}
+.cmp .t{font-size:14px;font-weight:600;display:flex;justify-content:space-between;gap:8px}
+.cmp .r{display:grid;grid-template-columns:86px minmax(0,1fr) 78px;gap:8px;align-items:center;font-size:13px;margin-top:3px}
+.cmp .tr{height:14px;background:var(--panel);border-radius:4px;overflow:hidden}
+.cmp .f{height:100%;border-radius:4px}
+.cmp .n{text-align:right;font-variant-numeric:tabular-nums}
+.big{font-family:Literata,serif;font-size:34px;font-weight:600;line-height:1.1}
+.orph{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:6px;font-size:14px}
+.orph li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;border-top:1px solid var(--line);padding-top:6px}
+</style>
+<div class="two">
+  <section class="card"><h2>Método atual × otimizado</h2><div class="cmp" id="cmp"></div></section>
+  <div style="display:grid;gap:22px;align-content:start">
+    <section class="card" id="convCard"></section>
+    <section class="card" id="orphCard"></section>
+  </div>
+</div>
+
+<style>
+.sched{border-collapse:collapse;width:100%;font-size:13px;margin-top:6px}
+.sched th,.sched td{border:1px solid var(--line);padding:6px;text-align:left;vertical-align:top}
+.sched th{background:var(--panel);font-weight:600}
+.sched td button{all:unset;cursor:pointer;display:block;border-radius:6px;padding:4px 6px;width:100%;box-sizing:border-box}
+.sched td button:hover,.sched td button[aria-pressed=true]{background:var(--panel);outline:2px solid var(--blue)}
+.sched td button:focus-visible{outline:2px solid var(--blue)}
+.stops{margin:12px 0 0;padding:0;list-style:none;display:grid;gap:0}
+.stops li{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.pill{font-size:12px;border:1px solid var(--line);border-radius:99px;padding:1px 7px;margin-left:4px;white-space:nowrap}
+.pill.k{border-color:var(--blue);color:var(--blue)}
+</style>
+<section style="margin-top:28px">
+  <h2 id="schedTitle">Escala do ciclo</h2>
+  <p class="small mut" style="margin:0">Cada célula é um técnico-dia: paradas, km e horário de volta. Toque para ver a rota parada a parada e destacá-la no mapa.</p>
+  <div class="scroll"><table class="sched" id="sched"></table></div>
+  <div class="card" style="margin-top:14px"><h3 id="routeTitle" style="font-size:20px">Rota</h3><ol class="stops" id="stops"></ol></div>
+</section>
+
+<style>
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:22px;margin-top:28px}
+.notes h3{font-size:19px;margin-bottom:6px}
+.notes p,.notes li{font-size:15px;max-width:70ch}
+.notes ul{padding-left:18px;margin:0}
+details{margin-top:24px;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+summary{cursor:pointer;font-weight:600}
+.ctab{border-collapse:collapse;width:100%;font-size:13px;margin-top:10px}
+.ctab th,.ctab td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left}
+.ctab td.n{text-align:right;font-variant-numeric:tabular-nums}
+</style>
+<section class="notes">
+  <div><h3>Como o algoritmo monta as rotas</h3>
+    <p>É um problema de roteirização com janelas de horário (VRPTW): vários técnicos, vários dias, horário por cliente, tempo de serviço proporcional às torneiras. O motor desta demonstração constrói as rotas por inserção de menor custo e depois as melhora milhares de vezes, desfazendo trechos e reconstruindo (busca local "ruin &amp; recreate" e 2-opt). O custo minimizado soma combustível, hora de técnico ao volante, espera, multas e contas não encaixadas, pesadas pelas torneiras.</p>
+    <p>Se o projeto for aprovado, este motor é trocado pelo OR-Tools (Python) com distâncias reais de rua; dados, parâmetros e telas continuam os mesmos.</p></div>
+  <div><h3>Premissas da demonstração</h3>
+    <ul>
+      <li>Distância em linha reta × fator viário; velocidade urbana até 8 km, rodovia além disso.</li>
+      <li>Uma visita por conta no ciclo. A frequência mensal aparece na tabela, mas ainda não é usada.</li>
+      <li>Tempo de serviço = minutos fixos + minutos por torneira.</li>
+      <li>A pausa reduz a jornada útil; o técnico pode sair mais tarde se a primeira conta só abre depois.</li>
+      <li>Combustível = km × consumo × preço do litro.</li>
+    </ul></div>
+  <div><h3>Para calibrar com o Kim</h3>
+    <ul>
+      <li>Frequência real de visita por contrato e tempo médio por torneira.</li>
+      <li>Jornada real dos técnicos e regra para início antes da abertura.</li>
+      <li>Proporção de contas com chave e janela de vencimento típica.</li>
+      <li>Se a simulação do método atual bate com a escala que o Alex monta hoje.</li>
+    </ul></div>
+</section>
+
+<details><summary>Os 100 clientes sintéticos</summary>
+  <p class="small mut">Nomes e endereços fictícios, coordenadas sorteadas em torno de bairros e cidades vizinhas. Janela = horário em que o serviço pode começar.</p>
+  <div class="scroll"><table class="ctab" id="ctab"></table></div>
+</details>
+<p class="small mut" style="margin-top:18px">Prova de conceito — Beerworx, dezembro de 2026. Mapa: © OpenStreetMap, © CARTO.</p>
+</main>
+</div>
+
+<script id="solver">
+/*SOLVER*/
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const COLORS = ['#0b4f8a', '#d9480f', '#0f7b5f', '#8a2be2'];
+const hm = m => { m = Math.round(m); return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+const toMin = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
+const fmt = (v, d = 0) => v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+const money = v => '$' + fmt(v, 0);
+const DEF_TECHS = [['Kim', '07:00', '16:00'], ['Gabriel', '07:00', '16:00'], ['Donovan', '07:00', '16:00'], ['Alan', '07:00', '16:00']];
+let techs, data, res, view = 'opt', dayF = 0, sel = null, req = 0, worker = null, timer;
+
+function defaults() {
+  techs = DEF_TECHS.map(([name, s, e]) => ({ name, on: true, start: s, end: e, days: Array(10).fill(true) }));
+}
+defaults();
+data = BW.generate(7);
+const byId = new Map(data.clients.map(c => [c.id, c]));
+function setData(seed) { data = BW.generate(seed); byId.clear(); data.clients.forEach(c => byId.set(c.id, c)); renderClients(); }
+
+/* ---- painel de técnicos ---- */
+function renderTechs() {
+  const D = +$('days').value || 5;
+  $('techs').innerHTML = techs.map((t, i) => `
+    <div class="tech">
+      <div class="top"><input type="checkbox" data-t="${i}" data-f="on" ${t.on ? 'checked' : ''} aria-label="Técnico ativo" style="width:20px;height:20px">
+        <span class="dot" style="background:${COLORS[i]}"></span>
+        <input type="text" data-t="${i}" data-f="name" value="${esc(t.name)}" aria-label="Nome do técnico"></div>
+      <div class="hrs">das <input type="time" data-t="${i}" data-f="start" value="${t.start}" step="900"> às <input type="time" data-t="${i}" data-f="end" value="${t.end}" step="900"></div>
+      <div class="days">${Array.from({ length: D }, (_, d) => `<button type="button" data-t="${i}" data-d="${d}" aria-pressed="${t.days[d] ? 'true' : 'false'}" title="Disponível no dia ${d + 1}">D${d + 1}</button>`).join('')}</div>
+    </div>`).join('');
+}
+$('techs').addEventListener('input', e => {
+  const el = e.target, i = +el.dataset.t, f = el.dataset.f; if (!f) return;
+  techs[i][f] = el.type === 'checkbox' ? el.checked : el.value;
+  if (f === 'name') { draw(); renderSched(); renderLegend(); return; }
+  schedule();
+});
+$('techs').addEventListener('click', e => {
+  const b = e.target.closest('button[data-d]'); if (!b) return;
+  const t = techs[+b.dataset.t], d = +b.dataset.d; t.days[d] = !t.days[d];
+  b.setAttribute('aria-pressed', t.days[d]); schedule();
+});
+
+function params() {
+  const n = id => +$(id).value;
+  return {
+    techs: techs.map(t => ({ name: t.name, on: t.on, start: toMin(t.start || '07:00'), end: toMin(t.end || '16:00'), days: t.days.slice() })),
+    days: Math.max(2, Math.min(10, n('days') || 5)), pause: n('pause'), svcBase: n('svcBase'), svcPerTap: Math.max(.5, n('svcPerTap')),
+    prioW: n('prioW'), roadFactor: Math.max(1, n('roadFactor')), vUrban: Math.max(10, n('vUrban')), vHwy: Math.max(20, n('vHwy')),
+    lPer100: n('lPer100'), fuelPrice: n('fuelPrice'), hourCost: n('hourCost'), returnBase: $('returnBase').checked,
+    keyMode: document.querySelector('input[name=km]:checked').value, keyDays: Math.max(1, n('keyDays') || 2),
+    hardWin: document.querySelector('input[name=wm]:checked').value === 'hard', latePen: n('latePen'),
+    baseOrder: $('baseOrder').value, iters: 4000
+  };
+}
+
+/* ---- cálculo em segundo plano ---- */
+function makeWorker() {
+  try {
+    const url = URL.createObjectURL(new Blob([$('solver').textContent], { type: 'text/javascript' }));
+    const w = new Worker(url);
+    w.onmessage = e => { if (e.data.req === req) show(e.data); };
+    w.onerror = () => { worker = null; };
+    return w;
+  } catch (e) { return null; }
+}
+function schedule() { clearTimeout(timer); $('status').textContent = 'Recalculando…'; timer = setTimeout(run, 220); }
+function run() {
+  req++;
+  const msg = { data, params: params(), req };
+  if (worker) worker.terminate();
+  worker = makeWorker();
+  if (worker) worker.postMessage(msg);
+  else setTimeout(() => { const r = BW.solveAll(msg); r.req = msg.req; show(r); }, 10);
+}
+
+/* ---- resultado ---- */
+function show(r) {
+  res = r; res.P = params();
+  const D = res.P.days; if (dayF > D) dayF = 0;
+  const b = r.baseline.m, o = r.opt.m;
+  $('status').textContent = `Calculado em ${fmt(r.ms / 1000, 1)} s · ${r.slots} técnico-dias disponíveis · ${data.clients.length} clientes`;
+  const pct = (x, y) => y ? (x - y) / y * 100 : 0;
+  const kmD = pct(o.km, b.km), kpa = pct(o.kmPerAcc, b.kmPerAcc);
+  $('headline').textContent = o.km <= b.km
+    ? `O algoritmo roda ${fmt(Math.abs(kmD))}% menos km e atende ${o.served} contas contra ${b.served}`
+    : `O algoritmo atende ${o.served - b.served} contas a mais, com ${fmt(Math.abs(kpa))}% menos km por conta`;
+  $('subline').textContent = `Ciclo de ${D} dias, ${res.P.techs.filter(t => t.on).length} técnicos. Método atual simulado: ${fmt(b.km)} km, ${b.used} técnico-dias. Otimizado: ${fmt(o.km)} km, ${o.used} técnico-dias — ${b.used - o.used > 0 ? (b.used - o.used) + ' técnico-dias livres para outros serviços.' : 'mesma ocupação da equipe.'}`;
+  const tiles = [
+    ['Km rodados', b.km, o.km, v => fmt(v), true],
+    ['Combustível', b.fuel, o.fuel, money, true],
+    ['Horas ao volante', b.travelH, o.travelH, v => fmt(v, 1) + ' h', true],
+    ['Horas de espera', b.waitH, o.waitH, v => fmt(v, 1) + ' h', true],
+    ['Contas por técnico-dia', b.perDay, o.perDay, v => fmt(v, 1), false],
+    ['Contas não encaixadas', r.baseline.unserved.length, r.opt.unserved.length, v => fmt(v), true]
+  ];
+  $('kpis').innerHTML = tiles.map(([l, bv, ov, f, low]) => {
+    const d = bv ? (ov - bv) / bv * 100 : (ov ? 100 : 0), good = low ? ov <= bv : ov >= bv;
+    return `<div class="kpi"><div class="l">${l}</div><div class="v">${f(ov)}</div><div class="b">atual: ${f(bv)} <span class="d ${good ? 'good' : 'bad'}">${bv === ov ? '=' : (d > 0 ? '+' : '−') + fmt(Math.abs(d)) + '%'}</span></div></div>`;
+  }).join('');
+  renderCmp(); renderConv(); renderOrph(); renderDayTabs(); renderLegend();
+  const sol = res[view];
+  if (!sol.routes.some(x => sel && x.tech === sel.tech && x.day === sel.day)) sel = sol.routes[0] ? { tech: sol.routes[0].tech, day: sol.routes[0].day } : null;
+  renderSched(); draw(true);
+}
+
+function renderCmp() {
+  const b = res.baseline.m, o = res.opt.m, c = res.conv.m;
+  const rows = [
+    ['Km rodados', 'km', v => fmt(v)], ['Combustível', 'fuel', money], ['Horas ao volante', 'travelH', v => fmt(v, 1) + ' h'],
+    ['Horas de serviço', 'svcH', v => fmt(v, 1) + ' h'], ['Horas de espera', 'waitH', v => fmt(v, 1) + ' h'],
+    ['Técnico-dias usados', 'used', v => fmt(v)], ['Contas atendidas', 'served', v => fmt(v)], ['Km por conta', 'kmPerAcc', v => fmt(v, 1)]
+  ];
+  const ser = [['Atual', b, 'var(--red)'], ['Otimizado', o, 'var(--blue)'], ['Convergindo', c, 'var(--mut)']];
+  $('cmp').innerHTML = rows.map(([l, k, f]) => {
+    const mx = Math.max(b[k], o[k], c[k]) || 1;
+    const d = b[k] ? (o[k] - b[k]) / b[k] * 100 : 0;
+    return `<div><div class="t"><span>${l}</span><span class="mut">${b[k] === o[k] ? '' : (d > 0 ? '+' : '−') + fmt(Math.abs(d)) + '% otimizado × atual'}</span></div>
+      ${ser.map(([n, m, col]) => `<div class="r"><span>${n}</span><div class="tr"><div class="f" style="width:${m[k] / mx * 100}%;background:${col}"></div></div><span class="n">${f(m[k])}</span></div>`).join('')}</div>`;
+  }).join('');
+}
+function renderConv() {
+  const o = res.opt.m, c = res.conv.m, d = o.km ? (c.km - o.km) / o.km * 100 : 0;
+  const small = d < 5;
+  $('convCard').innerHTML = `<h2>"Começar pelo mais longe" custa quanto?</h2>
+    <div class="big" style="color:${small ? 'var(--ok)' : 'var(--red)'}">${d >= 0 ? '+' : '−'}${fmt(Math.abs(d), 1)}% km</div>
+    <p style="margin:6px 0 0">Forçando cada rota a sair pelo ponto mais distante e convergir para a base: ${fmt(c.km)} km contra ${fmt(o.km)} km do ótimo livre (${c.km >= o.km ? '+' : '−'}${money(Math.abs(c.fuel - o.fuel))} de combustível no ciclo).
+    ${small ? 'Diferença pequena — a preferência operacional pode ganhar, agora com o número na mão.' : 'Diferença relevante — aqui o número decide a favor do ótimo livre.'}</p>`;
+}
+function renderOrph() {
+  const bu = res.baseline.unserved, place = new Map();
+  res.opt.routes.forEach(r => r.stops.forEach(s => place.set(s.id, { r, s })));
+  const fixed = bu.filter(u => place.has(u.id)).length;
+  const P = res.P;
+  $('orphCard').innerHTML = `<h2>Contas órfãs</h2>
+    <p style="margin:0">${bu.length ? `${bu.length} contas ficam sem rota no método atual${P.keyMode === 'early' ? ' depois que as contas com chave saem das rotas' : ''}. O otimizado encaixa <b>${fixed}</b> delas re-otimizando o resto.` : 'Com estes parâmetros o método atual não deixa contas soltas.'}
+    ${res.opt.unserved.length ? ` O otimizado deixa ${res.opt.unserved.length} de fora — motivos abaixo.` : ''}</p>
+    <ul class="orph">${bu.slice(0, 12).map(u => { const c = byId.get(u.id), p = place.get(u.id);
+      return `<li><span>${esc(c.name)} <span class="mut small">· ${c.taps} torn. · ${esc(c.region)}</span></span><span class="small ${p ? 'good' : 'bad'}">${p ? esc(techs[p.r.tech].name) + ', D' + p.r.day + ' ' + hm(p.s.start) : 'segue fora'}</span></li>`; }).join('')}
+    ${bu.length > 12 ? `<li class="mut small">e mais ${bu.length - 12}…</li>` : ''}
+    ${res.opt.unserved.map(u => `<li><span>${esc(byId.get(u.id).name)}</span><span class="small bad">${esc(u.reason)}</span></li>`).join('')}</ul>`;
+}
+
+/* ---- abas ---- */
+function renderDayTabs() {
+  const D = res.P.days;
+  $('dayTabs').innerHTML = [0].concat(Array.from({ length: D }, (_, i) => i + 1)).map(d => `<button data-d="${d}" aria-pressed="${dayF === d}">${d ? 'D' + d : 'Todos os dias'}</button>`).join('');
+}
+$('dayTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; dayF = +b.dataset.d; renderDayTabs(); draw(true); });
+$('viewTabs').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; view = b.dataset.v;
+  $('viewTabs').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  const sol = res[view];
+  if (!sol.routes.some(x => sel && x.tech === sel.tech && x.day === sel.day)) sel = sol.routes[0] ? { tech: sol.routes[0].tech, day: sol.routes[0].day } : null;
+  renderSched(); draw(true);
+});
+function renderLegend() {
+  $('legend').innerHTML = techs.map((t, i) => t.on ? `<span><i style="background:${COLORS[i]}"></i>${esc(t.name)}</span>` : '').join('') +
+    `<span><i style="border:2px solid var(--red);background:transparent"></i>Sem rota</span><span><i style="background:#fff;border:3px solid #10131a"></i>Conta com chave</span><span class="mut">Círculo maior = mais torneiras · linha tracejada = volta à base</span>`;
+}
+
+/* ---- escala ---- */
+const VIEWNAME = { opt: 'otimizado', baseline: 'método atual', conv: 'otimizado convergindo à base' };
+function renderSched() {
+  if (!res) return;
+  const sol = res[view], D = res.P.days;
+  $('schedTitle').textContent = 'Escala do ciclo — ' + VIEWNAME[view];
+  const get = (t, d) => sol.routes.find(r => r.tech === t && r.day === d);
+  $('sched').innerHTML = `<thead><tr><th>Técnico</th>${Array.from({ length: D }, (_, d) => `<th>Dia ${d + 1}</th>`).join('')}</tr></thead><tbody>` +
+    techs.map((t, i) => t.on ? `<tr><th><span style="color:${COLORS[i]}">●</span> ${esc(t.name)}</th>${Array.from({ length: D }, (_, d) => {
+      const r = get(i, d + 1);
+      if (!r) return `<td class="mut">${t.days[d] ? 'livre' : 'folga'}</td>`;
+      const on = sel && sel.tech === i && sel.day === d + 1;
+      return `<td><button data-t="${i}" data-d="${d + 1}" aria-pressed="${on}"><b>${r.stops.length} paradas</b><br>${fmt(r.km)} km · volta ${hm(r.finish)}</button></td>`;
+    }).join('')}</tr>` : '').join('') + '</tbody>';
+  renderStops();
+}
+$('sched').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  sel = { tech: +b.dataset.t, day: +b.dataset.d };
+  if (dayF && dayF !== sel.day) { dayF = sel.day; renderDayTabs(); }
+  renderSched(); draw(false); focusRoute();
+});
+function renderStops() {
+  const sol = res[view];
+  const r = sel && sol.routes.find(x => x.tech === sel.tech && x.day === sel.day);
+  if (!r) { $('routeTitle').textContent = 'Nenhuma rota selecionada'; $('stops').innerHTML = ''; return; }
+  $('routeTitle').textContent = `${techs[r.tech].name} · Dia ${r.day} — sai ${hm(r.depart)}, volta ${hm(r.finish)} · ${fmt(r.km)} km · ${fmt(r.travel / 60, 1)} h ao volante`;
+  $('stops').innerHTML = r.stops.map(s => {
+    const c = byId.get(s.id);
+    return `<li><span><b>${hm(s.start)}</b>–${hm(s.end)}</span><span>${esc(c.name)} <span class="pill">${c.taps} torn.</span>${c.key ? '<span class="pill k">chave</span>' : ''}<br><span class="small mut">${esc(c.addr)} · janela ${hm(c.win[0])}–${hm(c.win[1])}${s.wait > 0.5 ? ` · espera ${fmt(s.wait)} min` : ''}${s.late > 0.5 ? ` · <span class="bad">atraso ${fmt(s.late)} min</span>` : ''}</span></span><span class="small mut">${fmt(s.leg, 1)} km</span></li>`;
+  }).join('') + (r.back ? `<li><span><b>${hm(r.finish)}</b></span><span>Volta à base</span><span class="small mut">${fmt(r.back, 1)} km</span></li>` : '');
+}
+
+/* ---- mapa ---- */
+const map = L.map('map', { zoomControl: true, attributionControl: true, preferCanvas: true }).setView([51.05, -114.03], 10);
+// fundo esquemático (funciona mesmo onde as imagens do mapa de ruas são bloqueadas)
+const sk = L.layerGroup().addTo(map);
+const road = (pts, w) => L.polyline(pts, { color: '#c9ced8', weight: w, interactive: false }).addTo(sk);
+L.polyline([[51.17, -114.32], [51.12, -114.24], [51.095, -114.19], [51.075, -114.14], [51.06, -114.10], [51.053, -114.07], [51.047, -114.04], [51.035, -114.03], [51.0, -114.02], [50.95, -114.01], [50.90, -113.99], [50.85, -113.97]], { color: '#9ec3e6', weight: 4, interactive: false }).addTo(sk);
+road([[51.30, -114.01], [51.20, -114.02], [51.13, -114.035], [51.08, -114.04], [51.05, -114.04], [51.01, -114.03], [50.97, -114.02], [50.92, -114.00], [50.86, -113.98], [50.78, -113.98], [50.72, -113.97]], 4);
+road([[51.09, -114.47], [51.08, -114.30], [51.08, -114.20], [51.068, -114.10], [51.067, -114.04], [51.06, -113.95], [51.05, -113.82], [51.04, -113.60], [51.04, -113.40]], 4);
+road([[51.19, -114.47], [51.17, -114.35], [51.13, -114.25]], 3);
+road([[50.985, -114.22], [50.987, -114.10], [50.985, -114.0], [50.985, -113.93]], 3);
+road([[51.17, -114.06], [51.16, -114.20], [51.10, -114.25], [51.03, -114.24], [50.96, -114.20], [50.90, -114.12], [50.88, -114.03], [50.90, -113.94], [50.98, -113.91], [51.07, -113.91], [51.15, -113.94], [51.17, -114.06]], 3);
+[['Calgary', 51.10, -114.16], ['Airdrie', 51.31, -114.02], ['Cochrane', 51.205, -114.47], ['Chestermere', 51.065, -113.82], ['Okotoks', 50.71, -113.975], ['Strathmore', 51.055, -113.40]].forEach(([t, la, lo]) =>
+  L.marker([la, lo], { icon: L.divIcon({ className: '', html: `<span class="lbl">${t}</span>`, iconSize: [0, 0] }), interactive: false, keyboard: false }).addTo(sk));
+let tileFail = 0;
+const tiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { subdomains: 'abcd', maxZoom: 18, attribution: '© OpenStreetMap, © CARTO' });
+tiles.on('tileerror', () => { if (++tileFail === 4) $('tilenote').textContent = 'Mapa de ruas indisponível neste visualizador — mostrando o mapa esquemático (rodovias, rio Bow e cidades). No GitHub Pages aparece o mapa completo.'; });
+tiles.on('tileload', () => sk.remove());
+tiles.addTo(map);
+const layer = L.layerGroup().addTo(map);
+L.marker([BW.BASE.lat, BW.BASE.lng], { icon: L.divIcon({ className: 'bw', html: 'BW', iconSize: [30, 22] }), zIndexOffset: 1000 }).bindPopup(`<b>${BW.BASE.name}</b><br>${BW.BASE.addr}`).addTo(map);
+let routeLines = [];
+
+function draw(fit) {
+  if (!res) return;
+  layer.clearLayers(); routeLines = [];
+  const sol = res[view], assign = new Map();
+  sol.routes.forEach(r => r.stops.forEach((s, k) => assign.set(s.id, { r, s, k })));
+  const un = new Set(sol.unserved.map(u => u.id));
+  const bounds = [[BW.BASE.lat, BW.BASE.lng]];
+  sol.routes.forEach(r => {
+    const vis = !dayF || r.day === dayF; if (!vis) return;
+    const isSel = sel && sel.tech === r.tech && sel.day === r.day;
+    const pts = [[BW.BASE.lat, BW.BASE.lng]].concat(r.stops.map(s => { const c = byId.get(s.id); return [c.lat, c.lng]; }));
+    pts.forEach(p => bounds.push(p));
+    const op = sel && dayF ? (isSel ? .95 : .35) : .8;
+    const ln = L.polyline(pts, { color: COLORS[r.tech], weight: isSel ? 5 : 3, opacity: op }).addTo(layer);
+    if (r.back) L.polyline([pts[pts.length - 1], pts[0]], { color: COLORS[r.tech], weight: 2, opacity: op * .7, dashArray: '5 6' }).addTo(layer);
+    ln.on('click', () => { sel = { tech: r.tech, day: r.day }; renderSched(); draw(false); });
+    routeLines.push({ r, ln });
+  });
+  data.clients.forEach(c => {
+    const a = assign.get(c.id), rad = 4 + Math.sqrt(c.taps) * 1.5;
+    let o;
+    if (un.has(c.id)) o = { radius: rad, color: '#c1121f', weight: 2.5, fillOpacity: 0.05 };
+    else if (a && (!dayF || a.r.day === dayF)) o = { radius: rad, color: c.key ? '#10131a' : '#fff', weight: c.key ? 3 : 1.5, fillColor: COLORS[a.r.tech], fillOpacity: .95 };
+    else o = { radius: 3, color: '#8a90a0', weight: 1, fillColor: '#c3c8d2', fillOpacity: .8 };
+    const where = a ? `${esc(techs[a.r.tech].name)}, dia ${a.r.day}, parada ${a.k + 1} às ${hm(a.s.start)}` : '<span style="color:#c1121f">sem rota</span>';
+    L.circleMarker([c.lat, c.lng], o).bindPopup(`<b>${esc(c.name)}</b><br>${esc(c.type)} · ${c.taps} torneiras${c.key ? ' · <b>chave</b>' : ''}<br>${esc(c.addr)}<br>Janela ${hm(c.win[0])}–${hm(c.win[1])} · freq. ${c.freq}×/mês<br>${where}`).addTo(layer);
+  });
+  if (fit) map.fitBounds(dayF ? bounds : data.clients.map(c => [c.lat, c.lng]).concat([[BW.BASE.lat, BW.BASE.lng]]), { padding: [20, 20] });
+}
+function focusRoute() {
+  const x = routeLines.find(o => sel && o.r.tech === sel.tech && o.r.day === sel.day);
+  if (x) map.fitBounds(x.ln.getBounds(), { padding: [40, 40], maxZoom: 13 });
+  $('map').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+/* ---- tabela de clientes ---- */
+function renderClients() {
+  $('ctab').innerHTML = '<thead><tr><th>#</th><th>Nome</th><th>Tipo</th><th>Região</th><th>Torn.</th><th>Chave</th><th>Janela</th><th>Freq.</th><th>Endereço</th></tr></thead><tbody>' +
+    data.clients.map(c => `<tr><td class="n">${c.id}</td><td>${esc(c.name)}</td><td>${esc(c.type)}</td><td>${esc(c.region)}</td><td class="n">${c.taps}</td><td>${c.key ? 'sim' : ''}</td><td>${hm(c.win[0])}–${hm(c.win[1])}</td><td>${c.freq}×</td><td>${esc(c.addr)}</td></tr>`).join('') + '</tbody>';
+}
+
+/* ---- ligações ---- */
+document.querySelectorAll('aside input:not([data-t]), aside select').forEach(el => el.addEventListener('input', () => {
+  if (el.id === 'days') renderTechs();
+  if (el.id === 'seed') { setData(+el.value || 7); }
+  schedule();
+}));
+$('reseed').addEventListener('click', () => { const s = 1 + Math.floor(Math.random() * 9999); $('seed').value = s; setData(s); schedule(); });
+$('reset').addEventListener('click', () => {
+  const v = { days: 5, pause: 30, keyDays: 2, latePen: 1.5, svcBase: 15, svcPerTap: 4, prioW: 1, roadFactor: 1.35, vUrban: 35, vHwy: 85, lPer100: 13.5, fuelPrice: 1.45, hourCost: 35, seed: 7 };
+  for (const k in v) $(k).value = v[k];
+  $('returnBase').checked = true; $('baseOrder').value = 'size';
+  document.querySelector('input[name=km][value=flex]').checked = true; document.querySelector('input[name=wm][value=hard]').checked = true;
+  defaults(); renderTechs(); setData(7); schedule();
+});
+renderTechs(); renderClients(); renderLegend(); run();
+}
+</script>
+</body>
+</html>
