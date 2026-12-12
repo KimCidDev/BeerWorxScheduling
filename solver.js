@@ -54,6 +54,25 @@ var BWS = (function () {
         for (const [a, b] of extra) out.push({ tech: ti, day: di, date: dn, start: a, end: b, night: a >= 1080, pause: 0 });
       });
     });
+    // Night inspections: on the chosen weekdays one technician (rotating) works a night block instead of that day's shift
+    if (P.nightMode && P.nightMode !== 'off' && (P.nightDays || []).length) {
+      let rot = 0;
+      const ns = tmin(P.nightStart), ne0 = tmin(P.nightEnd), ne = ne0 <= ns ? ne0 + 1440 : ne0;
+      days.forEach((dn, di) => {
+        if (!P.nightDays.includes(wday(dn))) return;
+        const cands = out.filter(b => b.date === dn && !b.night);
+        if (!cands.length && P.nightBy !== 'extra') return;
+        let ti;
+        if (P.nightBy === 'extra') ti = techs.length; // an extra person who only works nights
+        else {
+          const techsOn = [...new Set(cands.map(b => b.tech))].sort((a, b) => a - b);
+          ti = techsOn[rot++ % techsOn.length];
+          for (let i = out.length - 1; i >= 0; i--) if (out[i].date === dn && out[i].tech === ti && !out[i].night) out.splice(i, 1);
+        }
+        out.push({ tech: ti, day: di, date: dn, start: ns, end: ne, night: true, pause: 0, nightShift: true });
+      });
+    }
+    out.sort((a, b) => a.day - b.day || a.tech - b.tech || a.start - b.start);
     return out;
   }
 
@@ -100,7 +119,7 @@ var BWS = (function () {
     for (let i = 1; i < n; i++) { const arr = []; for (let j = 1; j < n; j++) if (j !== i) arr.push(j); arr.sort((x, y) => D[i * n + x] - D[i * n + y]); nb[i] = arr; }
     return { P, days, slots, nodes, n, D, T, A, B, S, DB, TG, dayOk, nb, notDue };
   }
-  const allowed = (pb, c, s) => pb.dayOk[c][s.day] === 1 && (!s.night || (pb.nodes[c].keyed && pb.P.keyMode !== 'normal'));
+  const allowed = (pb, c, s) => pb.dayOk[c][s.day] === 1 && (s.night ? (pb.nodes[c].keyed && pb.P.keyMode !== 'normal') : !(pb.P.nightMode === 'only' && pb.nodes[c].keyed));
 
   /* ---------- route evaluation (with optional virtual insertion of `ins` at `pos`) ---------- */
   function cost(pb, seq, s, ins, pos) {
@@ -108,20 +127,20 @@ var BWS = (function () {
     if (!len) return 0;
     const { n, D, T, A, B, S, DB, TG, P } = pb;
     const at = i => ins > 0 ? (i < pos ? seq[i] : i === pos ? ins : seq[i - 1]) : seq[i];
-    const f = at(0);
-    let t = Math.max(s.start, A[f] - T[f]), prev = 0, km = 0, tr = 0, w = 0, late = 0, up = 0, off = 0;
+    const f = at(0), tf = s.night ? 1 / (P.nightSpeed || 1) : 1, rate = P.hourCost * (s.night ? 1 + (P.nightPremium || 0) / 100 : 1);
+    let t = Math.max(s.start, A[f] - T[f] * tf), prev = 0, km = 0, tr = 0, w = 0, late = 0, up = 0, off = 0, sv = 0;
     for (let i = 0; i < len; i++) {
       const c = at(i), k = prev * n + c;
-      km += D[k]; tr += T[k]; t += T[k];
+      km += D[k]; tr += T[k] * tf; t += T[k] * tf;
       if (t < A[c]) { w += A[c] - t; t = A[c]; }
       if (t > B[c] + 1e-9) { if (P.hardWin) return Infinity; late += t - B[c]; }
       if (P.converge && prev) { const u = DB[c] - DB[prev] - 1.5; if (u > 0) up += u; }
       if (TG[c] > 0) off += Math.abs(s.date - TG[c]);
-      t += S[c]; prev = c;
+      t += S[c]; sv += S[c]; prev = c;
     }
-    if (P.returnBase) { km += D[prev * n]; tr += T[prev * n]; t += T[prev * n]; }
+    if (P.returnBase) { km += D[prev * n]; tr += T[prev * n] * tf; t += T[prev * n] * tf; }
     if (t + s.pause > s.end + 1e-9) return Infinity;
-    return km * P.costKm + (tr + w * .5) / 60 * P.hourCost + late * P.latePen + up * P.costKm * 4 + off * (P.dayPen ?? 6) + 12;
+    return km * P.costKm + (tr + w * .5) / 60 * rate + (rate - P.hourCost) * sv / 60 + late * P.latePen + up * P.costKm * 4 + off * (P.dayPen ?? 6) + 12;
   }
   const penalty = (pb, c) => 600 + (pb.nodes[c].taps || 1) * 90 * pb.P.prioW;
 
@@ -212,11 +231,11 @@ const total = (pb, costs, un, routes) => {
 
   /* ---------- report ---------- */
   function detail(pb, seq, s) {
-    const { n, D, T, A, B, S, P } = pb, out = { stops: [], km: 0, travel: 0, wait: 0, late: 0 };
-    let t = Math.max(s.start, A[seq[0]] - T[seq[0]]), prev = 0;
+    const { n, D, T, A, B, S, P } = pb, out = { stops: [], km: 0, travel: 0, wait: 0, late: 0 }, tf = s.night ? 1 / (P.nightSpeed || 1) : 1;
+    let t = Math.max(s.start, A[seq[0]] - T[seq[0]] * tf), prev = 0;
     out.depart = t;
     for (const c of seq) {
-      const k = prev * n + c; out.km += D[k]; out.travel += T[k]; t += T[k];
+      const k = prev * n + c; out.km += D[k]; out.travel += T[k] * tf; t += T[k] * tf;
       let w = 0, l = 0;
       if (t < A[c]) { w = A[c] - t; t = A[c]; }
       if (t > B[c]) l = t - B[c];
@@ -225,19 +244,19 @@ const total = (pb, costs, un, routes) => {
       t += S[c]; prev = c;
     }
     out.back = 0;
-    if (P.returnBase) { out.back = D[prev * n]; out.km += D[prev * n]; out.travel += T[prev * n]; t += T[prev * n]; }
+    if (P.returnBase) { out.back = D[prev * n]; out.km += D[prev * n]; out.travel += T[prev * n] * tf; t += T[prev * n] * tf; }
     out.end = t;
     return out;
   }
   function reason(pb, c) {
     const sl = pb.slots.filter(s => allowed(pb, c, s));
-    if (!sl.length) return 'No technician available on the days it is due';
+    if (!sl.length) return pb.P.nightMode === 'only' && pb.nodes[c].keyed ? 'Keyed accounts are night-only and no night shift falls on its due days' : 'No technician available on the days it is due';
     if (!sl.some(s => cost(pb, [c], s, -1, 0) < Infinity)) return 'Its time window does not fit any available shift';
     return 'Shifts are full — lower value (taps) than what was scheduled';
   }
   function report(pb, sol) {
     const P = pb.P, R = [], perTech = {};
-    let km = 0, travel = 0, svc = 0, wait = 0, late = 0, served = 0, taps = 0, night = 0, offD = 0, offN = 0;
+    let km = 0, travel = 0, svc = 0, wait = 0, late = 0, served = 0, taps = 0, night = 0, offD = 0, offN = 0, labour = 0, nightH = 0, nightShifts = 0, dayUsed = 0, keyedNightH = 0;
     sol.routes.forEach((seq, ri) => {
       if (!seq.length) return;
       const s = pb.slots[ri], d = detail(pb, seq, s);
@@ -246,16 +265,19 @@ const total = (pb, costs, un, routes) => {
       svc += sv;
       const pt = perTech[s.tech] = perTech[s.tech] || { days: 0, hours: 0, km: 0 };
       pt.days++; pt.hours += (d.end - d.depart) / 60; pt.km += d.km;
-      R.push({ tech: s.tech, day: s.day, date: dstr(s.date), night: s.night, start: s.start, end: s.end, depart: d.depart, finish: d.end, km: d.km, travel: d.travel, svc: sv, wait: d.wait, late: d.late, back: d.back, stops: d.stops });
+      const hrs = (d.end - d.depart) / 60;
+      labour += hrs * P.hourCost * (s.night ? 1 + (P.nightPremium || 0) / 100 : 1);
+      if (s.night) { nightH += hrs; nightShifts++; keyedNightH += sv / 60; } else dayUsed++;
+      R.push({ tech: s.tech, day: s.day, date: dstr(s.date), night: s.night, nightShift: !!s.nightShift, start: s.start, end: s.end, depart: d.depart, finish: d.end, km: d.km, travel: d.travel, svc: sv, wait: d.wait, late: d.late, back: d.back, stops: d.stops });
     });
     const fuelL = km * P.lPer100 / 100;
     return {
-      routes: R, perTech,
+      routes: R, perTech, nightSlots: pb.slots.filter(s => s.nightShift).map(s => ({ tech: s.tech, date: dstr(s.date) })),
       unserved: sol.un.map(c => ({ id: pb.nodes[c].id, reason: reason(pb, c) })),
       notDue: pb.notDue,
       days: pb.days.map(dstr), slots: pb.slots.length,
       m: { km, fuel: fuelL * P.fuelPrice, fuelL, travelH: travel / 60, svcH: svc / 60, waitH: wait / 60, lateMin: late, used: R.length, served, taps, night,
-        perDay: R.length ? served / R.length : 0, kmPerAcc: served ? km / served : 0, due: pb.n - 1, unserved: sol.un.length, daysOff: offN ? offD / offN : 0 }
+        perDay: R.length ? served / R.length : 0, labour, nightH, nightShifts, dayUsed, keyedNightH, kmPerAcc: served ? km / served : 0, due: pb.n - 1, unserved: sol.un.length, daysOff: offN ? offD / offN : 0 }
     };
   }
 
@@ -311,7 +333,7 @@ if (typeof self !== 'undefined' && typeof importScripts === 'function') {
       Object.assign(v.params, sc.params);
       if (sc.noNight) v.rules = v.rules.filter(r => r.type !== 'extra');
       if (sc.techOff != null && v.techs[sc.techOff]) v.techs[sc.techOff].on = false;
-      const p = BWS.solve(v, Math.round((inp.params.iters || 3000) * .45), 202);
+      const p = BWS.solve(v, Math.round((inp.params.iters || 3000) * (sc.night ? .35 : .45)), 202);
       self.postMessage({ req, type: 'scen', key: sc.key, m: p.m, unserved: p.unserved.length });
     });
     self.postMessage({ req, type: 'done' });

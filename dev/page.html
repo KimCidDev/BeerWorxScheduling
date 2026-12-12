@@ -116,6 +116,13 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
       <label><input type="radio" name="km" value="early"><span>Early in the period<small>All done in the first <input type="number" id="earlyDays" min="1" max="15" value="5" style="width:50px;padding:2px 4px;border:1px solid var(--line);border-radius:5px;background:var(--bg)"> working days, still as wildcards.</small></span></label>
       <label><input type="radio" name="km" value="normal"><span>Normal accounts<small>Ignore the key: use the recorded start times.</small></span></label>
     </div>
+    <div class="row" style="margin-top:10px"><span><b>Night inspections</b></span><select id="nightMode"><option value="off">Off</option><option value="allowed">Allowed — planner decides</option><option value="only">Keyed accounts only at night</option></select></div>
+    <p class="small mut" style="margin:2px 0 4px">On the nights below, one technician works a night block on keyed accounts — either a day technician on rotation, who then skips that day's shift, or an extra night technician.</p>
+    <div class="row"><span>Night shifts worked by</span><select id="nightBy"><option value="rotate">A day technician, rotating</option><option value="extra">An extra night technician</option></select></div>
+    <div class="wd" id="nightDays"></div>
+    <div class="row"><span>Night block</span><span style="display:flex;gap:4px;align-items:center"><input type="time" id="nightStart" value="01:00" step="900" aria-label="Night start" style="padding:5px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-size:15px">–<input type="time" id="nightEnd" value="06:00" step="900" aria-label="Night end" style="padding:5px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-size:15px"></span></div>
+    <div class="row"><span>Night pay premium (%)</span><input type="number" id="nightPremium" min="0" max="100" step="5" value="10"></div>
+    <div class="row"><span>Night driving faster by (%)</span><input type="number" id="nightFaster" min="0" max="80" step="5" value="30"></div>
   </fieldset>
   <fieldset><legend>Account time windows</legend>
     <div class="seg">
@@ -213,6 +220,7 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
 .wl .f{height:100%}
 </style>
 <section class="card" id="cmpCard" hidden style="margin-top:28px"></section>
+<section class="card" id="nightCard" style="margin-top:28px"></section>
 <div class="two">
   <section class="card"><h2>What if…</h2>
     <p class="small mut" style="margin:0">Same accounts, same team and availability; one policy changed at a time. A comparison with the real schedule needs the routes actually driven in a past month — that comes next.</p>
@@ -293,6 +301,7 @@ details.tbl summary{cursor:pointer;font-weight:600}
 <script>
 {
 const $ = id => document.getElementById(id);
+const tname = i => techs[i] ? techs[i].name : 'Night tech';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const COLORS = ['#0b4f8a', '#d9480f', '#0f7b5f', '#8a2be2', '#b8860b', '#c2185b'];
 const WD = BWS.WD;
@@ -371,6 +380,9 @@ function renderRules() {
 }
 $('rules').addEventListener('change', e => { const i = e.target.dataset.i; if (i == null) return; rules[+i].on = e.target.checked; store.set('rules', rules); schedule(); });
 $('rules').addEventListener('click', e => { const b = e.target.closest('[data-del]'); if (!b) return; rules.splice(+b.dataset.del, 1); store.set('rules', rules); renderRules(); schedule(); });
+let nightDays = store.get('nightDays') || [1, 2, 3];
+function renderNightDays() { $('nightDays').innerHTML = WD.map((w, i) => `<button type="button" data-d="${i}" aria-pressed="${nightDays.includes(i)}" title="Night on ${w}">${w}</button>`).join(''); }
+$('nightDays').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const d = +b.dataset.d; nightDays = nightDays.includes(d) ? nightDays.filter(x => x !== d) : nightDays.concat(d).sort(); store.set('nightDays', nightDays); renderNightDays(); schedule(); });
 let rDays = [];
 function renderRDays() { $('rDays').innerHTML = WD.map((w, i) => `<button type="button" data-d="${i}" aria-pressed="${rDays.includes(i)}">${w}</button>`).join(''); }
 $('rDays').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const d = +b.dataset.d; rDays = rDays.includes(d) ? rDays.filter(x => x !== d) : rDays.concat(d).sort(); renderRDays(); });
@@ -454,6 +466,7 @@ function params() {
     roadFactor: Math.max(1, n('roadFactor')), vUrban: Math.max(10, n('vUrban')), vHwy: Math.max(20, n('vHwy')),
     lPer100: n('lPer100'), fuelPrice: n('fuelPrice'), hourCost: n('hourCost'), returnBase: $('returnBase').checked, converge: $('converge').checked,
     keyMode: document.querySelector('input[name=km]:checked').value, earlyDays: Math.max(1, n('earlyDays') || 5),
+    nightMode: $('nightMode').value, nightDays: nightDays.slice(), nightStart: $('nightStart').value || '01:00', nightEnd: $('nightEnd').value || '06:00', nightBy: $('nightBy').value, nightPremium: n('nightPremium'), nightSpeed: 1 + n('nightFaster') / 100,
     hardWin: document.querySelector('input[name=wm]:checked').value === 'hard', latePen: n('latePen'), balW: 4, iters: accounts.length > 150 ? 3000 : 5000
   };
 }
@@ -465,6 +478,14 @@ function scenarios(P) {
   if (rules.some(r => r.on && r.type === 'extra')) L.push({ key: 'Without extra / night blocks', noNight: true, params: {} });
   const on = techs.map((t, i) => t.on ? i : -1).filter(i => i >= 0);
   if (on.length > 1) L.push({ key: `With ${on.length - 1} technicians (one fewer)`, params: {}, techOff: on[on.length - 1] });
+  const nd = nightDays.length ? nightDays : [1, 2, 3];
+  L.push({ key: 'N:day', night: true, params: { nightMode: 'off' } });
+  L.push({ key: 'N:mixed', night: true, params: { nightMode: 'allowed', nightDays: nd, nightBy: 'rotate' } });
+  L.push({ key: 'N:night', night: true, params: { nightMode: 'only', nightDays: nd, nightBy: 'rotate' } });
+  if (on.length > 1) {
+    L.push({ key: 'N:day3', night: true, params: { nightMode: 'off' }, techOff: on[on.length - 1] });
+    L.push({ key: 'N:night3', night: true, params: { nightMode: 'only', nightDays: nd, nightBy: 'extra' }, techOff: on[on.length - 1] });
+  }
   if (P.dayPen > 0) L.push({ key: 'Any date in the 3–6 week window', params: { dayPen: 0 } });
   if (P.hardWin) L.push({ key: 'Windows as preferences', params: { hardWin: false } });
   return L;
@@ -490,7 +511,7 @@ function run() {
 function onMsg(d) {
   if (d.req !== req) return;
   if (d.type === 'main') { planned = d.plan; planned.P = scen.P; measureActual(); show(); }
-  else if (d.type === 'scen') { scen[d.key] = d; renderScen(); }
+  else if (d.type === 'scen') { scen[d.key] = d; if (d.key.startsWith('N:')) renderNight(); else renderScen(); }
   else if (d.type === 'done') { renderScen(true); }
 }
 
@@ -550,7 +571,7 @@ function renderCmp() {
     <details style="margin-top:10px;border:0;padding:0"><summary class="small" style="cursor:pointer;font-weight:600">Day by day</summary><div class="scroll"><table class="ctab"><thead><tr><th>Day</th><th>Actual visits</th><th>Actual km</th><th>Plan visits</th><th>Plan km</th></tr></thead><tbody>${days.map(d => `<tr><td>${dlabel(d)}</td><td class="n">${dv(actualPlan, d)}</td><td class="n">${fmt(dk(actualPlan, d))}</td><td class="n">${dv(planned, d)}</td><td class="n">${fmt(dk(planned, d))}</td></tr>`).join('')}</tbody></table></div></details>`;
 }
 function planCSV() {
-  return 'date,tech,order,account,start,end,leg_km\n' + plan.routes.map(r => r.stops.map((s, i) => [r.date, techs[r.tech].name, i + 1, byId.get(s.id).name, toHHMM(Math.round(s.start)), toHHMM(Math.round(s.end)), fmt(s.leg, 1)].map(csvCell).join(',')).join('\n')).join('\n');
+  return 'date,tech,order,account,start,end,leg_km\n' + plan.routes.map(r => r.stops.map((s, i) => [r.date, tname(r.tech), i + 1, byId.get(s.id).name, toHHMM(Math.round(s.start)), toHHMM(Math.round(s.end)), fmt(s.leg, 1)].map(csvCell).join(',')).join('\n')).join('\n');
 }
 $('planCopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(planCSV()); $('planMsg').textContent = 'Copied.'; } catch (e) { $('planMsg').textContent = 'Copy was blocked here — use Download.'; } });
 $('planDl').addEventListener('click', () => { $('planDl').href = URL.createObjectURL(new Blob([planCSV()], { type: 'text/csv' })); });
@@ -574,7 +595,7 @@ function show() {
   ];
   $('kpis').innerHTML = tiles.map(([l, v, b]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="b">${b}</div></div>`).join('');
   $('daySel').innerHTML = `<option value="">All days</option>` + days.map(d => { const r = plan.routes.filter(x => x.date === d); return `<option value="${d}" ${d === dayF ? 'selected' : ''}>${dlabel(d)} — ${r.length} route${r.length === 1 ? '' : 's'}</option>`; }).join('');
-  renderTechFilter(); renderLegend(); renderWorkload(); renderUn(); renderScen(); renderCmp();
+  renderTechFilter(); renderLegend(); renderWorkload(); renderUn(); renderScen(); renderCmp(); renderNight();
   $('viewTabs').hidden = !actualPlan;
   if (!plan.routes.some(r => sel && r.tech === sel.tech && r.date === sel.date && r.night === sel.night)) sel = plan.routes[0] ? { tech: plan.routes[0].tech, date: plan.routes[0].date, night: plan.routes[0].night } : null;
   renderSched(); draw(true);
@@ -591,10 +612,31 @@ const SCEN_HELP = {
   'Any date in the 3–6 week window': 'Visits can move anywhere in the allowed window, not near the monthly date.',
   'Windows as preferences': 'Allows late arrivals, with the late penalty.'
 };
+function renderNight() {
+  if (!planned) return;
+  const on = techs.filter(t => t.on).length, nd = (nightDays.length ? nightDays : [1, 2, 3]).map(d => WD[d]).join(', ');
+  const defs = [['N:day', 'Keyed in daytime', `${on} technicians, no night work`], ['N:mixed', 'Nights allowed', `planner uses ${nd} nights only where they pay off`], ['N:night', 'Keyed only at night', `${nd} nights by a day technician on rotation, who skips that day`]];
+  if (on > 1) defs.push(['N:day3', `${on - 1} technicians, daytime`, 'one technician fewer, no night work'], ['N:night3', `${on - 1} day technicians + 1 night technician`, `keyed accounts on ${nd} nights by an extra night person`]);
+  const g = k => scen[k] && scen[k].m;
+  const rows = defs.map(([k, l, h]) => { const m = g(k); return `<tr><td><b>${l}</b><br><span class="small mut">${h}</span></td>${m ? `<td class="n">${fmt(m.served)}<br><span class="small ${m.unserved ? 'bad' : 'mut'}">${m.unserved ? m.unserved + ' left out' : 'all placed'}</span></td><td class="n">${fmt(m.dayUsed)}</td><td class="n">${fmt(m.nightShifts)}${m.nightH ? `<br><span class="small mut">${fmt(m.nightH)} h</span>` : ''}</td><td class="n">${fmt(m.km)}</td><td class="n">${money(m.labour)}</td>` : '<td colspan="5" class="small mut">calculating…</td>'}</tr>`; }).join('');
+  const a = g('N:day'), b = g('N:night'), a3 = g('N:day3'), b3 = g('N:night3');
+  let verdict = 'Calculating the night scenarios…';
+  if (a && b) {
+    const freed = a.dayUsed - b.dayUsed, more = b.served - a.served;
+    verdict = `Doing keyed accounts on ${nd} nights by rotation takes <b>${fmt(b.keyedNightH)} h</b> of service out of the day: ${b.nightShifts} night shifts replace day shifts, and the daytime plan needs <b>${fmt(b.dayUsed)}</b> day shifts instead of ${fmt(a.dayUsed)}. ` +
+      (more > 0 ? `It places ${more} more account${more > 1 ? 's' : ''}. ` : more < 0 ? `<span class="bad">It places ${-more} fewer account${more < -1 ? 's' : ''}</span> — not enough night shifts for every keyed account due, or day capacity was lost to night shifts. ` : '') +
+      `Labour: ${money(b.labour)} vs ${money(a.labour)} (${b.labour >= a.labour ? '+' : '−'}${money(Math.abs(b.labour - a.labour))}).`;
+    if (a3 && b3) verdict += ` Replacing a day technician with a night technician: ${fmt(b3.unserved)} accounts left out, against ${fmt(a3.unserved)} with ${on - 1} day technicians and nobody at night.`;
+  }
+  $('nightCard').innerHTML = `<h2>Night inspections: are they worth it?</h2>
+    <p style="margin:0 0 10px">${verdict}</p>
+    <div class="scroll"><table class="ctab"><thead><tr><th>Scenario</th><th>Accounts placed</th><th>Day shifts</th><th>Night shifts</th><th>Km</th><th>Labour</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="small mut" style="margin:8px 0 0">Night block ${esc($('nightStart').value)}–${esc($('nightEnd').value)}, ${fmt(+$('nightPremium').value)}% pay premium, driving ${fmt(+$('nightFaster').value)}% faster. Labour = hours from leaving base to coming back × hourly cost. Not counted: lone-worker safety, rest after a night, alarm codes and client consent.</p>`;
+}
 function renderScen(done) {
   if (!planned) return;
   const cur = { key: 'Current settings', m: planned.m, unserved: planned.m.unserved, cur: true };
-  const rows = [cur].concat(scen.order.map(k => scen[k] ? { key: k, m: scen[k].m, unserved: scen[k].unserved } : { key: k }));
+  const rows = [cur].concat(scen.order.filter(k => !k.startsWith('N:')).map(k => scen[k] ? { key: k, m: scen[k].m, unserved: scen[k].unserved } : { key: k }));
   const cell = (v, base, f, abs) => { if (base == null) return f(v); const d = abs ? v - base : base ? (v - base) / base * 100 : 0; const t = abs ? (d ? (d > 0 ? '+' : '') + d : '') : Math.abs(d) >= .5 ? (d > 0 ? '+' : '−') + fmt(Math.abs(d)) + '%' : ''; return f(v) + (t ? `<br><span class="small ${d > 0 ? 'bad' : 'good'}">${t}</span>` : ''); };
   $('scen').innerHTML = `<div class="scroll"><table class="ctab"><thead><tr><th>Scenario</th><th>Km</th><th>Tech-days</th><th>Driving</th><th>Not placed</th></tr></thead><tbody>${rows.map(r => {
     const b = r.cur ? null : cur;
@@ -634,11 +676,12 @@ function renderLegend() {
 /* ---------- schedule grid ---------- */
 function renderSched() {
   const days = plan.days, P = plan.P;
-  const avail = (ti, d) => BWS.blocks([{ ...techs[ti], on: true }], rules.map(r => ({ ...r, tech: r.tech === techs[ti].name ? techs[ti].name : '\u0000' })), [BWS.dnum(d)], P);
+  const avail = (ti, d) => !techs[ti] ? [] : BWS.blocks([{ ...techs[ti], on: true }], rules.map(r => ({ ...r, tech: r.tech === techs[ti].name ? techs[ti].name : '\u0000' })), [BWS.dnum(d)], { ...P, nightMode: 'off' });
   $('sched').innerHTML = `<thead><tr><th>Technician</th>${days.map(d => `<th>${dlabel(d)}</th>`).join('')}</tr></thead><tbody>` +
-    techs.map((t, i) => t.on ? `<tr><th><span style="color:${COLORS[i]}">●</span> ${esc(t.name)}</th>${days.map(d => {
+    techs.concat(plan.routes.some(r => r.tech >= techs.length) || (plan.nightSlots || []).some(x => x.tech >= techs.length) ? [{ name: 'Night tech', on: true, start: '00:00', end: '00:00' }] : []).map((t, i) => t.on ? `<tr><th><span style="color:${COLORS[i]}">●</span> ${esc(t.name)}</th>${days.map(d => {
       const rs = plan.routes.filter(r => r.tech === i && r.date === d), bl = avail(i, d);
-      if (!rs.length) return `<td class="${bl.length ? 'mut' : 'off'}">${bl.length ? 'free' : 'off'}</td>`;
+      const ns = (plan.nightSlots || []).some(x => x.tech === i && x.date === d);
+      if (!rs.length) return ns ? '<td class="mut">night shift<br>(no account)</td>' : `<td class="${bl.length ? 'mut' : 'off'}">${bl.length ? 'free' : 'off'}</td>`;
       return `<td>${rs.map(r => { const on = sel && sel.tech === i && sel.date === d && sel.night === r.night;
         return `<button type="button" data-t="${i}" data-d="${d}" data-n="${r.night ? 1 : 0}" aria-pressed="${on}"><b>${r.stops.length} stops</b>${r.night ? '<span class="nt">night</span>' : ''}<br>${fmt(r.km)} km · ${hm(r.finish)}</button>`; }).join('')}</td>`;
     }).join('')}</tr>` : '').join('') + '</tbody>';
@@ -653,7 +696,7 @@ $('sched').addEventListener('click', e => {
 function renderStops() {
   const r = sel && plan.routes.find(x => x.tech === sel.tech && x.date === sel.date && x.night === sel.night);
   if (!r) { $('routeTitle').textContent = 'No route selected'; $('stops').innerHTML = ''; return; }
-  $('routeTitle').textContent = `${techs[r.tech].name} · ${dlabel(r.date)}${r.night ? ' (night)' : ''} — leaves ${hm(r.depart)}, back ${hm(r.finish)} · ${fmt(r.km)} km · ${fmt(r.travel / 60, 1)} h driving`;
+  $('routeTitle').textContent = `${tname(r.tech)} · ${dlabel(r.date)}${r.night ? ' (night)' : ''} — leaves ${hm(r.depart)}, back ${hm(r.finish)} · ${fmt(r.km)} km · ${fmt(r.travel / 60, 1)} h driving`;
   $('stops').innerHTML = r.stops.map(s => {
     const a = byId.get(s.id);
     return `<li><span><b>${hm(s.start)}</b><br><span class="small mut">to ${hm(s.end)}</span></span><span>${esc(a.name)} <span class="pill">${a.taps} taps</span>${a.keyed ? '<span class="pill k">keyed</span>' : ''}${a.crew2 ? '<span class="pill">2-person job</span>' : ''}<br><span class="small mut">${esc(a.area)} · ${esc(a.label)}${s.wait > .5 ? ` · waits ${fmt(s.wait)} min` : ''}${s.late > .5 ? ` · <span class="bad">${fmt(s.late)} min late</span>` : ''}</span></span><span class="small mut">${fmt(s.leg, 1)} km</span></li>`;
@@ -705,7 +748,7 @@ function draw(fit) {
     else if (x && vis(x.r)) o = { radius: rad, color: a.keyed ? '#10131a' : '#fff', weight: a.keyed ? 3 : 1.5, fillColor: COLORS[x.r.tech], fillOpacity: .95 };
     else o = { radius: 3, color: '#8a90a0', weight: 1, fillColor: '#c3c8d2', fillOpacity: .8 };
     if (!dayF && x && vis(x.r)) pts.push([a.lat, a.lng]);
-    const where = x ? `${esc(techs[x.r.tech].name)}, ${dlabel(x.r.date)}${x.r.night ? ' (night)' : ''}, stop ${x.k + 1} at ${hm(x.s.start)}` : nd.has(a.id) ? 'not due in this period' : '<span style="color:#c1121f">not scheduled</span>';
+    const where = x ? `${esc(tname(x.r.tech))}, ${dlabel(x.r.date)}${x.r.night ? ' (night)' : ''}, stop ${x.k + 1} at ${hm(x.s.start)}` : nd.has(a.id) ? 'not due in this period' : '<span style="color:#c1121f">not scheduled</span>';
     L.circleMarker([a.lat, a.lng], o).bindPopup(`<b>${esc(a.name)}</b><br>${esc(a.area)} · ${a.taps} taps${a.keyed ? ' · <b>keyed</b>' : ''}<br>${esc(a.label)}<br>Last visit ${esc(a.last)}${a.svc ? ` · recorded service ${a.svc} min` : ''}<br>${where}`).addTo(layer);
   });
   if (fit) {
@@ -737,15 +780,16 @@ document.querySelectorAll('aside fieldset input:not([data-t]):not([type=file]), 
 $('reset').addEventListener('click', () => {
   techs = DEF_TECHS.map(t => ({ ...t })); rules = DEF_RULES.map(r => ({ ...r })); imported = false; $('bookSize').disabled = false; $('bookSize').value = 360; applyBook();
   store.set('techs', null); store.set('rules', null);
-  const v = { from: '2027-01-01', to: '2027-01-31', holidays: '2027-01-01', dayPen: 3, pause: 30, reserve: 30, earlyDays: 5, latePen: 1.5, svcBase: 35, svcPerTap: 5.5, prioW: 1, roadFactor: 1.35, vUrban: 35, vHwy: 90, lPer100: 13.5, fuelPrice: 1.45, hourCost: 35 };
+  const v = { from: '2027-01-01', to: '2027-01-31', holidays: '2027-01-01', dayPen: 3, nightMode: 'off', nightBy: 'rotate', nightStart: '01:00', nightEnd: '06:00', nightPremium: 10, nightFaster: 30, pause: 30, reserve: 30, earlyDays: 5, latePen: 1.5, svcBase: 35, svcPerTap: 5.5, prioW: 1, roadFactor: 1.35, vUrban: 35, vHwy: 90, lPer100: 13.5, fuelPrice: 1.45, hourCost: 35 };
   for (const k in v) $(k).value = v[k];
   ['sat', 'converge'].forEach(id => $(id).checked = false); ['useRecorded', 'returnBase'].forEach(id => $(id).checked = true);
   document.querySelector('input[name=km][value=wildcard]').checked = true; document.querySelector('input[name=wm][value=hard]').checked = true;
   $('dataTag').textContent = DATA_NOTE;
   $('accMsg').textContent = '';
+  nightDays = [1, 2, 3]; store.set('nightDays', null); renderNightDays();
   renderTechs(); renderRules(); renderAccounts(); schedule();
 });
-applyBook(); renderTechs(); renderRules(); renderRDays(); renderAccounts(); run();
+applyBook(); renderTechs(); renderRules(); renderRDays(); renderNightDays(); renderAccounts(); run();
 }
 </script>
 </body>
