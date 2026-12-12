@@ -82,7 +82,7 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
     <div class="row"><span>Stay near the monthly date ($ per day off)</span><input type="number" id="dayPen" min="0" max="50" step="1" value="3"></div>
     <div class="row"><span>Include Saturdays</span><input type="checkbox" id="sat" style="width:22px;height:22px"></div>
     <div class="row"><span>Break (min)</span><input type="number" id="pause" min="0" max="90" step="5" value="30"></div>
-    <div class="row"><span>Keep free for service calls (min/day)</span><input type="number" id="reserve" min="0" max="240" step="15" value="30"></div>
+    <div class="row"><span>Buffer for mid-day service calls (min/day)</span><input type="number" id="reserve" min="0" max="240" step="15" value="30"></div>
   </fieldset>
   <fieldset><legend>Team — default shift</legend>
     <div id="techs"></div>
@@ -260,7 +260,7 @@ details.tbl summary{cursor:pointer;font-weight:600}
   <div><h3>Rules the planner follows</h3>
     <ul>
       <li>An account can only be visited between 3 and 6 weeks after its last visit (7–10 weeks for every-two-months accounts), and the planner keeps it close to its monthly date — about a month after the last visit — so the cycle doesn't drift. Not skipping a month keeps all 12 cleanings a year.</li>
-      <li>The 100 accounts are a sample of the book, so days look lighter than real ones; the full account list fills them.</li>
+      <li>The plan covers scheduled cleanings only. Service calls, installs and other jobs come in during the month, so the technician-days not used by cleanings are the room left for them — plus a daily buffer for calls that come in mid-route.</li>
       <li>Keyed accounts are wildcards: any time of day, including night blocks.</li>
       <li>Other accounts start within their window: opening time, fixed start, or afternoon only. Windows come from recorded start times.</li>
       <li>Every route leaves from and returns to the base. Breaks shorten shifts over five hours, and each day keeps a buffer for service calls.</li>
@@ -527,10 +527,10 @@ function show() {
   $('status').textContent = `Built in ${fmt(planned.ms / 1000, 1)} s · ${days.length} working days · ${planned.slots} technician shifts available · ${actual ? actual.ids.size + ' accounts from the actual schedule' : accounts.length + ' accounts'}`;
   $('headline').textContent = `${m.served} of ${m.due} due accounts scheduled in ${m.used} technician-days`;
   const avail = planned.slots;
-  $('subline').textContent = `${dlabel(days[0])} – ${dlabel(days[days.length - 1])}. ${fmt(m.km)} km and ${fmt(m.travelH, 1)} h of driving for ${fmt(m.svcH, 1)} h of service — ${fmt(m.travelH / Math.max(1e-9, m.travelH + m.svcH) * 100)}% of field time is on the road. ${avail - m.used} shifts stay free for other work.`;
+  $('subline').textContent = `${dlabel(days[0])} – ${dlabel(days[days.length - 1])}. ${fmt(m.km)} km and ${fmt(m.travelH, 1)} h of driving for ${fmt(m.svcH, 1)} h of service — ${fmt(m.travelH / Math.max(1e-9, m.travelH + m.svcH) * 100)}% of field time is on the road. Cleanings fill ${m.used} of ${avail} technician-days; the rest is the room left for service calls, installs and other work.`;
   const tiles = [
     ['Accounts scheduled', `${m.served}<small style="font-size:16px">/${m.due}</small>`, m.unserved ? `${m.unserved} not scheduled` : 'all due accounts placed'],
-    ['Technician-days used', `${m.used}<small style="font-size:16px">/${avail}</small>`, `${fmt(m.perDay, 1)} accounts per day`],
+    ['Days on cleanings', `${m.used}<small style="font-size:16px">/${avail}</small>`, `${fmt(m.perDay, 1)} cleanings per day · ${avail - m.used} days left for service calls and other work`],
     ['Km driven', fmt(m.km), `${fmt(m.kmPerAcc, 1)} km per account`],
     ['Fuel', money(m.fuel), `${fmt(m.fuelL)} L`],
     ['Driving vs service', `${fmt(m.travelH, 0)} h`, `vs ${fmt(m.svcH, 0)} h on site`],
