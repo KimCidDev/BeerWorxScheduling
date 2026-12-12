@@ -66,6 +66,7 @@ header p{margin:6px 0 0;color:var(--mut)}
 .cal button[data-m=off]{background:var(--red);border-color:var(--red);color:#fff}
 .cal button[data-m=start_after]{background:var(--amber);border-color:var(--amber);color:#fff}
 .cal button[data-m=end_before]{background:var(--blue);border-color:var(--blue);color:#fff}
+.cal button[data-m=night]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
 .cal button[data-m=extra]{background:var(--violet);border-color:var(--violet);color:#fff}
 .cal .blank{visibility:hidden}
 .tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
@@ -100,6 +101,7 @@ const MODES = [
   { k: 'start_after', label: 'Start after', color: 'var(--amber)', t1: '07:45', hint: 'e.g. daycare drop-off' },
   { k: 'end_before', label: 'Finish by', color: 'var(--blue)', t1: '14:00', hint: 'e.g. pick-up' },
   { k: 'off', label: 'Day off', color: 'var(--red)' },
+  { k: 'night', label: 'Night shift OK', color: 'var(--ink)' },
   { k: 'extra', label: 'Extra / night block', color: 'var(--violet)', t1: '20:00', t2: '23:30', hint: 'night blocks are keyed accounts only' }
 ];
 const fmt12 = s => { const [h, m] = s.split(':').map(Number); return (h % 12 || 12) + ':' + String(m).padStart(2, '0') + (h < 12 ? ' am' : ' pm'); };
@@ -117,7 +119,7 @@ let marks = store.get('marks') || {}; // 'YYYY-MM-DD' -> {k, t1, t2}
 function renderModes() {
   $('modes').innerHTML = MODES.map(m => `<button type="button" data-k="${m.k}" aria-pressed="${mode === m.k}"><span class="sw" style="background:${m.color}"></span>${m.label}</button>`).join('');
   const m = MODES.find(x => x.k === mode), t = times[mode];
-  $('modeTimes').innerHTML = m.t1 ? `<span>${m.label}</span><input type="time" id="t1" value="${t.t1}" step="900" aria-label="Time">${m.t2 ? ` to <input type="time" id="t2" value="${t.t2}" step="900" aria-label="Until">` : ''}<span class="small mut">${m.hint}</span>` : '<span class="small mut">No work that day.</span>';
+  $('modeTimes').innerHTML = m.k === 'night' ? '<span class="small mut">You can start in the night on big keyed accounts and carry on into the day (up to 15 h).</span>' : m.t1 ? `<span>${m.label}</span><input type="time" id="t1" value="${t.t1}" step="900" aria-label="Time">${m.t2 ? ` to <input type="time" id="t2" value="${t.t2}" step="900" aria-label="Until">` : ''}<span class="small mut">${m.hint}</span>` : '<span class="small mut">No work that day.</span>';
 }
 $('modes').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; mode = b.dataset.k; renderModes(); });
 $('modeTimes').addEventListener('change', e => { if (e.target.id === 't1') times[mode].t1 = e.target.value; if (e.target.id === 't2') times[mode].t2 = e.target.value; });
@@ -127,7 +129,7 @@ function monthDays() {
   for (let d = 1; d <= n; d++) out.push({ s: `${y}-${pad(m)}-${pad(d)}`, d, w: new Date(y, m - 1, d).getDay() });
   return out;
 }
-function tag(x) { return x.k === 'off' ? 'off' : x.k === 'start_after' ? 'after ' + fmt12(x.t1).replace(' ', '') : x.k === 'end_before' ? 'by ' + fmt12(x.t1).replace(' ', '') : fmt12(x.t1).replace(' ', '') + '–' + fmt12(x.t2).replace(' ', ''); }
+function tag(x) { return x.k === 'off' ? 'off' : x.k === 'night' ? 'night OK' : x.k === 'start_after' ? 'after ' + fmt12(x.t1).replace(' ', '') : x.k === 'end_before' ? 'by ' + fmt12(x.t1).replace(' ', '') : fmt12(x.t1).replace(' ', '') + '–' + fmt12(x.t2).replace(' ', ''); }
 function renderCal() {
   const days = monthDays();
   $('cal').innerHTML = WD.map(w => `<div class="h">${w}</div>`).join('') + Array.from({ length: days[0].w }, () => '<div class="blank"></div>').join('') +
@@ -161,11 +163,11 @@ function out() {
   $('due').className = 'due' + (late ? ' late' : '');
   const mon = new Date(y, m - 1, 1).toLocaleDateString('en-CA', { month: 'short' });
   const range = r => r.fromD === r.toD ? `${mon} ${r.fromD}` : `${mon} ${r.fromD}–${r.toD}`;
-  const human = r => r.k === 'off' ? 'Off' : r.k === 'start_after' ? 'Start after ' + fmt12(r.t1) : r.k === 'end_before' ? 'Finish by ' + fmt12(r.t1) : `Extra block ${fmt12(r.t1)}–${fmt12(r.t2)}`;
+  const human = r => r.k === 'off' ? 'Off' : r.k === 'night' ? 'Night shift OK' : r.k === 'start_after' ? 'Start after ' + fmt12(r.t1) : r.k === 'end_before' ? 'Finish by ' + fmt12(r.t1) : `Extra block ${fmt12(r.t1)}–${fmt12(r.t2)}`;
   const lines = [`Availability — ${tech} — ${mName}`, `Normal shift ${fmt12($('sStart').value)}–${fmt12($('sEnd').value)}, every other weekday.`];
   if (R.length) R.forEach(r => lines.push(`• ${range(r)}: ${human(r)}`)); else lines.push('• No changes: normal shift all month.');
   lines.push('', 'tech,from,to,weekdays,type,start,end,note');
-  R.forEach(r => lines.push([tech, r.from, r.to, '', r.k, r.k === 'off' ? '' : r.t1, r.k === 'extra' ? r.t2 : '', 'sent by ' + tech].join(',')));
+  R.forEach(r => lines.push([tech, r.from, r.to, '', r.k, r.k === 'off' || r.k === 'night' ? '' : r.t1, r.k === 'extra' ? r.t2 : '', 'sent by ' + tech].join(',')));
   const txt = lines.join('\n');
   $('preview').textContent = txt;
   $('sumLine').textContent = R.length ? `${Object.keys(marks).filter(s => s.startsWith($('month').value)).length} days marked, ${R.length} line${R.length > 1 ? 's' : ''} for the planner.` : 'No days marked yet.';

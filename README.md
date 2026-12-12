@@ -9,7 +9,7 @@ Runs entirely in the browser (plain JavaScript, nothing to install). Builds a mo
 - **Calendar:** January 2027 by default, Alberta holidays excluded (Jan 1).
 - **Compare with reality:** load the visits actually done (date, tech, account, start, end). The planner plans the same visits for the same team and period, and both are measured with the same distance model, side by side and day by day. The plan can be exported in the same CSV format.
 - **Availability page (`availability.html`):** each technician picks their name, taps the days that differ from their normal shift (start after, finish by, day off, extra/night block) and copies a WhatsApp-ready message. Alex pastes it into the planner as is. Deadline shown: the 15th of the month before (`?due=20` changes it).
-- **Night inspections:** keyed accounts can be done in a night block (default 1–6 am) on chosen weeknights, by a day technician on rotation (who skips that day) or by an extra night technician, with a night pay premium and faster night driving. A dedicated table compares daytime only, nights allowed, keyed only at night, and one fewer day technician with and without a night technician.
+- **Night shifts:** volunteers (chosen technicians and weekdays, or dates marked "Night shift OK" on the availability page) can start in the night on keyed accounts and carry on into the day, up to a daily cap (15 h by default). Keyed accounts not done at night stay in the regular schedule. A table compares the team with and without night shifts, and with one technician fewer.
 - **Engine:** cheapest insertion + ruin & recreate local search + 2-opt, in a Web Worker.
 
 ## Data
