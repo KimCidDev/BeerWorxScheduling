@@ -123,7 +123,7 @@ var BWS = (function () {
       if (t < A[c]) { w += A[c] - t; t = A[c]; }
       if (t > B[c] + 1e-9) { if (P.hardWin) return Infinity; late += t - B[c]; }
       if (P.converge && prev) { const u = DB[c] - DB[prev] - 1.5; if (u > 0) up += u; }
-      if (TG[c] > 0) off += Math.abs(s.date - TG[c]);
+      if (P.goal === 'early') off += s.day; else if (TG[c] > 0) off += Math.abs(s.date - TG[c]);
       t += S[c]; prev = c;
     }
     if (P.returnBase) { const tf = t < NE ? nsp : 1; km += D[prev * n]; tr += T[prev * n] * tf; t += T[prev * n] * tf; }
@@ -265,6 +265,10 @@ const total = (pb, costs, un, routes) => {
       dayUsed++;
       R.push({ tech: s.tech, day: s.day, date: dstr(s.date), night: s.night, nightShift: d.nightMin > 0, start: s.start, end: s.end, depart: d.depart, finish: d.end, km: d.km, travel: d.travel, svc: sv, wait: d.wait, late: d.late, back: d.back, stops: d.stops });
     });
+    // room left for service calls: shift time not used by cleanings, and working days after the last cleaning
+    let availMin = 0, usedMin = 0, lastDay = -1;
+    pb.slots.forEach(s => { if (!s.night) availMin += Math.max(0, s.end - s.start - s.pause); });
+    R.forEach(r => { if (!r.night) usedMin += r.finish - r.depart; lastDay = Math.max(lastDay, r.day); });
     const fuelL = km * P.lPer100 / 100;
     return {
       routes: R, perTech, nightSlots: pb.slots.filter(s => s.hasNight).map(s => ({ tech: s.tech, date: dstr(s.date) })),
@@ -272,7 +276,7 @@ const total = (pb, costs, un, routes) => {
       notDue: pb.notDue,
       days: pb.days.map(dstr), slots: pb.slots.length,
       m: { km, fuel: fuelL * P.fuelPrice, fuelL, travelH: travel / 60, svcH: svc / 60, waitH: wait / 60, lateMin: late, used: R.length, served, taps, night,
-        perDay: R.length ? served / R.length : 0, labour, nightH, nightShifts, dayUsed, keyedNightH, nightVisits, maxDayH, shortWeeks: Object.values(workDays).filter(v => v <= 4).length, techWeeks: Object.keys(workDays).length, kmPerAcc: served ? km / served : 0, due: pb.n - 1, unserved: sol.un.length, daysOff: offN ? offD / offN : 0 }
+        perDay: R.length ? served / R.length : 0, labour, nightH, nightShifts, dayUsed, keyedNightH, nightVisits, maxDayH, freeH: Math.max(0, availMin - usedMin) / 60, lastDate: lastDay >= 0 ? dstr(pb.days[lastDay]) : '', daysAfter: lastDay >= 0 ? pb.days.length - 1 - lastDay : pb.days.length, shortWeeks: Object.values(workDays).filter(v => v <= 4).length, techWeeks: Object.keys(workDays).length, kmPerAcc: served ? km / served : 0, due: pb.n - 1, unserved: sol.un.length, daysOff: offN ? offD / offN : 0 }
     };
   }
 
@@ -328,6 +332,13 @@ if (typeof self !== 'undefined' && typeof importScripts === 'function') {
       Object.assign(v.params, sc.params);
       if (sc.noNight) v.rules = v.rules.filter(r => r.type !== 'extra');
       if (sc.techOff != null && v.techs[sc.techOff]) v.techs[sc.techOff].on = false;
+      if (sc.nextMonth) {
+        // the following month, with each account's last visit taken from this plan
+        const last = {}; main.routes.forEach(r => r.stops.forEach(x => { last[x.id] = r.date; }));
+        v.accounts = v.accounts.map(a => last[a.id] ? Object.assign({}, a, { last: last[a.id] }) : a);
+        const e = new Date(BWS.dnum(inp.params.to) * 864e5 + 864e5), y = e.getUTCFullYear(), m = e.getUTCMonth();
+        v.params.from = BWS.dstr(Math.round(Date.UTC(y, m, 1) / 864e5)); v.params.to = BWS.dstr(Math.round(Date.UTC(y, m + 1, 0) / 864e5));
+      }
       const p = BWS.solve(v, Math.round((inp.params.iters || 3000) * (sc.night ? .35 : .45)), 202);
       self.postMessage({ req, type: 'scen', key: sc.key, m: p.m, unserved: p.unserved.length });
     });

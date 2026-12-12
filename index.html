@@ -78,8 +78,10 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
   <fieldset><legend>Planning period</legend>
     <div class="row"><span>From</span><input type="date" id="from" value="2027-01-01"></div>
     <div class="row"><span>To</span><input type="date" id="to" value="2027-01-31"></div>
-    <div class="row"><span>Holidays (no work)</span><input type="text" id="holidays" value="2027-01-01" aria-label="Holidays, comma separated" style="width:150px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);font-size:15px"></div>
-    <div class="row"><span>Stay near the monthly date ($ per day off)</span><input type="number" id="dayPen" min="0" max="50" step="1" value="3"></div>
+    <div class="row"><span>Holidays (no work)</span><input type="text" id="holidays" value="2027-01-01, 2027-02-15" aria-label="Holidays, comma separated" style="width:150px;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);font-size:15px"></div>
+    <div class="row"><span>Goal</span><select id="goal"><option value="early">Finish the month early</option><option value="steady">Keep each account near its monthly date</option></select></div>
+    <p class="small mut" style="margin:0 0 4px">Finish early: cleanings as early in the month as the 3-week minimum allows, leaving the end of the month for service calls. Each account is still cleaned once a month.</p>
+    <div class="row"><span>Weight of the goal ($ per day)</span><input type="number" id="dayPen" min="0" max="50" step="1" value="4"></div>
     <div class="row"><span>Include Saturdays</span><input type="checkbox" id="sat" style="width:22px;height:22px"></div>
     <div class="row"><span>Break (min)</span><input type="number" id="pause" min="0" max="90" step="5" value="30"></div>
     <div class="row"><span>Buffer for mid-day service calls (min/day)</span><input type="number" id="reserve" min="0" max="240" step="15" value="30"></div>
@@ -275,7 +277,7 @@ details.tbl summary{cursor:pointer;font-weight:600}
     <p>If the project goes ahead, this engine is swapped for Google OR-Tools with real road distances; data, settings and screens stay the same.</p></div>
   <div><h3>Rules the planner follows</h3>
     <ul>
-      <li>An account can only be visited between 3 and 6 weeks after its last visit (7–10 weeks for every-two-months accounts), and the planner keeps it close to its monthly date — about a month after the last visit — so the cycle doesn't drift. Not skipping a month keeps all 12 cleanings a year.</li>
+      <li>An account can only be visited between 3 and 6 weeks after its last visit (7–10 weeks for every-two-months accounts), and, depending on the goal, the planner either gets it done as early in the month as possible (leaving the end of the month free for service calls) or keeps it close to its monthly date. Not skipping a month keeps all 12 cleanings a year.</li>
       <li>The plan covers scheduled cleanings, one per account per month. Service calls come on top during the day; the daily buffer keeps room for them.</li>
       <li>Keyed accounts are wildcards: any time of day, including night blocks.</li>
       <li>Other accounts start within their window: opening time, fixed start, or afternoon only. Windows come from recorded start times.</li>
@@ -425,7 +427,7 @@ var BWS = (function () {
       if (t < A[c]) { w += A[c] - t; t = A[c]; }
       if (t > B[c] + 1e-9) { if (P.hardWin) return Infinity; late += t - B[c]; }
       if (P.converge && prev) { const u = DB[c] - DB[prev] - 1.5; if (u > 0) up += u; }
-      if (TG[c] > 0) off += Math.abs(s.date - TG[c]);
+      if (P.goal === 'early') off += s.day; else if (TG[c] > 0) off += Math.abs(s.date - TG[c]);
       t += S[c]; prev = c;
     }
     if (P.returnBase) { const tf = t < NE ? nsp : 1; km += D[prev * n]; tr += T[prev * n] * tf; t += T[prev * n] * tf; }
@@ -567,6 +569,10 @@ const total = (pb, costs, un, routes) => {
       dayUsed++;
       R.push({ tech: s.tech, day: s.day, date: dstr(s.date), night: s.night, nightShift: d.nightMin > 0, start: s.start, end: s.end, depart: d.depart, finish: d.end, km: d.km, travel: d.travel, svc: sv, wait: d.wait, late: d.late, back: d.back, stops: d.stops });
     });
+    // room left for service calls: shift time not used by cleanings, and working days after the last cleaning
+    let availMin = 0, usedMin = 0, lastDay = -1;
+    pb.slots.forEach(s => { if (!s.night) availMin += Math.max(0, s.end - s.start - s.pause); });
+    R.forEach(r => { if (!r.night) usedMin += r.finish - r.depart; lastDay = Math.max(lastDay, r.day); });
     const fuelL = km * P.lPer100 / 100;
     return {
       routes: R, perTech, nightSlots: pb.slots.filter(s => s.hasNight).map(s => ({ tech: s.tech, date: dstr(s.date) })),
@@ -574,7 +580,7 @@ const total = (pb, costs, un, routes) => {
       notDue: pb.notDue,
       days: pb.days.map(dstr), slots: pb.slots.length,
       m: { km, fuel: fuelL * P.fuelPrice, fuelL, travelH: travel / 60, svcH: svc / 60, waitH: wait / 60, lateMin: late, used: R.length, served, taps, night,
-        perDay: R.length ? served / R.length : 0, labour, nightH, nightShifts, dayUsed, keyedNightH, nightVisits, maxDayH, shortWeeks: Object.values(workDays).filter(v => v <= 4).length, techWeeks: Object.keys(workDays).length, kmPerAcc: served ? km / served : 0, due: pb.n - 1, unserved: sol.un.length, daysOff: offN ? offD / offN : 0 }
+        perDay: R.length ? served / R.length : 0, labour, nightH, nightShifts, dayUsed, keyedNightH, nightVisits, maxDayH, freeH: Math.max(0, availMin - usedMin) / 60, lastDate: lastDay >= 0 ? dstr(pb.days[lastDay]) : '', daysAfter: lastDay >= 0 ? pb.days.length - 1 - lastDay : pb.days.length, shortWeeks: Object.values(workDays).filter(v => v <= 4).length, techWeeks: Object.keys(workDays).length, kmPerAcc: served ? km / served : 0, due: pb.n - 1, unserved: sol.un.length, daysOff: offN ? offD / offN : 0 }
     };
   }
 
@@ -630,6 +636,13 @@ if (typeof self !== 'undefined' && typeof importScripts === 'function') {
       Object.assign(v.params, sc.params);
       if (sc.noNight) v.rules = v.rules.filter(r => r.type !== 'extra');
       if (sc.techOff != null && v.techs[sc.techOff]) v.techs[sc.techOff].on = false;
+      if (sc.nextMonth) {
+        // the following month, with each account's last visit taken from this plan
+        const last = {}; main.routes.forEach(r => r.stops.forEach(x => { last[x.id] = r.date; }));
+        v.accounts = v.accounts.map(a => last[a.id] ? Object.assign({}, a, { last: last[a.id] }) : a);
+        const e = new Date(BWS.dnum(inp.params.to) * 864e5 + 864e5), y = e.getUTCFullYear(), m = e.getUTCMonth();
+        v.params.from = BWS.dstr(Math.round(Date.UTC(y, m, 1) / 864e5)); v.params.to = BWS.dstr(Math.round(Date.UTC(y, m + 1, 0) / 864e5));
+      }
       const p = BWS.solve(v, Math.round((inp.params.iters || 3000) * (sc.night ? .35 : .45)), 202);
       self.postMessage({ req, type: 'scen', key: sc.key, m: p.m, unserved: p.unserved.length });
     });
@@ -804,7 +817,7 @@ $('accFile').addEventListener('change', async e => {
 function params() {
   const n = id => +$(id).value;
   return {
-    from: $('from').value || '2027-01-01', to: $('to').value || '2027-01-31', holidays: ($('holidays').value.match(/\d{4}-\d\d-\d\d/g) || []), ignoreDue: !!actual, sat: $('sat').checked, pause: n('pause'), reserve: n('reserve'), dayPen: n('dayPen'),
+    from: $('from').value || '2027-01-01', to: $('to').value || '2027-01-31', holidays: ($('holidays').value.match(/\d{4}-\d\d-\d\d/g) || []), ignoreDue: !!actual, sat: $('sat').checked, pause: n('pause'), reserve: n('reserve'), dayPen: n('dayPen'), goal: $('goal').value,
     svcBase: n('svcBase'), svcPerTap: Math.max(.5, n('svcPerTap')), useRecorded: $('useRecorded').checked, prioW: n('prioW'),
     roadFactor: Math.max(1, n('roadFactor')), vUrban: Math.max(10, n('vUrban')), vHwy: Math.max(20, n('vHwy')),
     lPer100: n('lPer100'), fuelPrice: n('fuelPrice'), hourCost: n('hourCost'), returnBase: $('returnBase').checked, converge: $('converge').checked,
@@ -827,6 +840,8 @@ function scenarios(P) {
     L.push({ key: 'N:3off', night: true, params: { nightMode: 'off' }, techOff: on[on.length - 1] });
     L.push({ key: 'N:3on', night: true, params: { nightMode: 'on' }, techOff: on[on.length - 1] });
   }
+  L.push({ key: 'Next month, following this plan', params: {}, nextMonth: true });
+  L.push(P.goal === 'early' ? { key: 'Keep accounts near their monthly date', params: { goal: 'steady' } } : { key: 'Finish the month early', params: { goal: 'early' } });
   if (P.dayPen > 0) L.push({ key: 'Any date in the 3–6 week window', params: { dayPen: 0 } });
   if (P.hardWin) L.push({ key: 'Windows as preferences', params: { hardWin: false } });
   return L;
@@ -925,14 +940,14 @@ function show() {
   $('status').textContent = `Built in ${fmt(planned.ms / 1000, 1)} s · ${days.length} working days · ${planned.slots} technician shifts available · ${actual ? actual.ids.size + ' accounts from the actual schedule' : accounts.length + ' accounts'}`;
   $('headline').textContent = `${m.served} of ${m.due} due accounts scheduled in ${m.used} technician-days`;
   const avail = planned.slots;
-  $('subline').textContent = `${dlabel(days[0])} – ${dlabel(days[days.length - 1])}. ${fmt(m.km)} km and ${fmt(m.travelH, 1)} h of driving for ${fmt(m.svcH, 1)} h of service — ${fmt(m.travelH / Math.max(1e-9, m.travelH + m.svcH) * 100)}% of field time is on the road. Cleanings fill ${m.used} of ${avail} technician-days.`;
+  $('subline').textContent = `${dlabel(days[0])} – ${dlabel(days[days.length - 1])}. ${fmt(m.km)} km and ${fmt(m.travelH, 1)} h of driving for ${fmt(m.svcH, 1)} h of service — ${fmt(m.travelH / Math.max(1e-9, m.travelH + m.svcH) * 100)}% of field time is on the road. Cleanings fill ${m.used} of ${avail} technician-days and are done by ${m.lastDate ? dlabel(m.lastDate) : '—'}, leaving ${fmt(m.freeH)} h of shift time for service calls.`;
   const tiles = [
     ['Accounts scheduled', `${m.served}<small style="font-size:16px">/${m.due}</small>`, m.unserved ? `${m.unserved} not scheduled` : 'all due accounts placed'],
     ['Days on cleanings', `${m.used}<small style="font-size:16px">/${avail}</small>`, `${fmt(m.perDay, 1)} cleanings per technician-day`],
     ['Km driven', fmt(m.km), `${fmt(m.kmPerAcc, 1)} km per account`],
     ['Fuel', money(m.fuel), `${fmt(m.fuelL)} L`],
     ['Driving vs service', `${fmt(m.travelH, 0)} h`, `vs ${fmt(m.svcH, 0)} h on site`],
-    ['On the monthly date', `±${fmt(m.daysOff, 1)} d`, `average days from the ideal date · ${fmt(m.waitH, 1)} h waiting`]
+    ['Cleanings done by', m.lastDate ? dlabel(m.lastDate) : '—', `${m.daysAfter} working day${m.daysAfter === 1 ? '' : 's'} left after · ${fmt(m.freeH)} h of shift free for service calls`]
   ];
   $('kpis').innerHTML = tiles.map(([l, v, b]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="b">${b}</div></div>`).join('');
   $('daySel').innerHTML = `<option value="">All days</option>` + days.map(d => { const r = plan.routes.filter(x => x.date === d); return `<option value="${d}" ${d === dayF ? 'selected' : ''}>${dlabel(d)} — ${r.length} route${r.length === 1 ? '' : 's'}</option>`; }).join('');
@@ -950,6 +965,9 @@ const SCEN_HELP = {
   'Start far, work back to base': 'Each route starts at its farthest account and heads home.',
   'Free routing (no start-far rule)': 'No rule on the order of stops.',
   'Without extra / night blocks': 'Ignores the extra and night blocks in the availability rules.',
+  'Next month, following this plan': 'The month after, with each account\'s last visit taken from this plan — shows where the cycle settles.',
+  'Keep accounts near their monthly date': 'Each account about a month after its last visit, spread over the month.',
+  'Finish the month early': 'Cleanings as early in the month as the 3-week minimum allows.',
   'Any date in the 3–6 week window': 'Visits can move anywhere in the allowed window, not near the monthly date.',
   'Windows as preferences': 'Allows late arrivals, with the late penalty.'
 };
@@ -981,9 +999,9 @@ function renderScen(done) {
   const cur = { key: 'Current settings', m: planned.m, unserved: planned.m.unserved, cur: true };
   const rows = [cur].concat(scen.order.filter(k => !k.startsWith('N:')).map(k => scen[k] ? { key: k, m: scen[k].m, unserved: scen[k].unserved } : { key: k }));
   const cell = (v, base, f, abs) => { if (base == null) return f(v); const d = abs ? v - base : base ? (v - base) / base * 100 : 0; const t = abs ? (d ? (d > 0 ? '+' : '') + d : '') : Math.abs(d) >= .5 ? (d > 0 ? '+' : '−') + fmt(Math.abs(d)) + '%' : ''; return f(v) + (t ? `<br><span class="small ${d > 0 ? 'bad' : 'good'}">${t}</span>` : ''); };
-  $('scen').innerHTML = `<div class="scroll"><table class="ctab"><thead><tr><th>Scenario</th><th>Km</th><th>Tech-days</th><th>Driving</th><th>Not placed</th></tr></thead><tbody>${rows.map(r => {
+  $('scen').innerHTML = `<div class="scroll"><table class="ctab"><thead><tr><th>Scenario</th><th>Km</th><th>Tech-days</th><th>Driving</th><th>Not placed</th><th>Done by</th></tr></thead><tbody>${rows.map(r => {
     const b = r.cur ? null : cur;
-    return `<tr${r.cur ? ' style="font-weight:600"' : ''}><td>${esc(r.key)}<br><span class="small mut" style="font-weight:400">${esc(SCEN_HELP[r.key] || (/one fewer/.test(r.key) ? SCEN_HELP['one fewer'] : ''))}</span></td>${r.m ? `<td class="n">${cell(r.m.km, b && b.m.km, v => fmt(v))}</td><td class="n">${cell(r.m.used, b && b.m.used, v => fmt(v))}</td><td class="n">${cell(r.m.travelH, b && b.m.travelH, v => fmt(v, 1) + ' h')}</td><td class="n">${cell(r.unserved, b && b.unserved, v => fmt(v), true)}</td>` : '<td colspan="4" class="mut small">calculating…</td>'}</tr>`;
+    return `<tr${r.cur ? ' style="font-weight:600"' : ''}><td>${esc(r.key)}<br><span class="small mut" style="font-weight:400">${esc(SCEN_HELP[r.key] || (/one fewer/.test(r.key) ? SCEN_HELP['one fewer'] : ''))}</span></td>${r.m ? `<td class="n">${cell(r.m.km, b && b.m.km, v => fmt(v))}</td><td class="n">${cell(r.m.used, b && b.m.used, v => fmt(v))}</td><td class="n">${cell(r.m.travelH, b && b.m.travelH, v => fmt(v, 1) + ' h')}</td><td class="n">${cell(r.unserved, b && b.unserved, v => fmt(v), true)}</td><td class="n">${r.m.lastDate ? dlabel(r.m.lastDate) : '—'}</td>` : '<td colspan="5" class="mut small">calculating…</td>'}</tr>`;
   }).join('')}</tbody></table></div>`;
 }
 function renderWorkload() {
@@ -1123,7 +1141,7 @@ document.querySelectorAll('aside fieldset input:not([data-t]):not([type=file]), 
 $('reset').addEventListener('click', () => {
   techs = DEF_TECHS.map(t => ({ ...t })); rules = DEF_RULES.map(r => ({ ...r })); imported = false; $('bookSize').disabled = false; $('bookSize').value = 360; applyBook();
   store.set('techs', null); store.set('rules', null);
-  const v = { from: '2027-01-01', to: '2027-01-31', holidays: '2027-01-01', dayPen: 3, nightMode: 'off', maxDayH: 15, nightStart: '01:00', nightEnd: '06:00', nightPremium: 10, nightFaster: 30, pause: 30, reserve: 30, earlyDays: 5, latePen: 1.5, svcBase: 35, svcPerTap: 5.5, prioW: 1, roadFactor: 1.35, vUrban: 35, vHwy: 90, lPer100: 13.5, fuelPrice: 1.45, hourCost: 35 };
+  const v = { from: '2027-01-01', to: '2027-01-31', holidays: '2027-01-01, 2027-02-15', goal: 'early', dayPen: 4, nightMode: 'off', maxDayH: 15, nightStart: '01:00', nightEnd: '06:00', nightPremium: 10, nightFaster: 30, pause: 30, reserve: 30, earlyDays: 5, latePen: 1.5, svcBase: 35, svcPerTap: 5.5, prioW: 1, roadFactor: 1.35, vUrban: 35, vHwy: 90, lPer100: 13.5, fuelPrice: 1.45, hourCost: 35 };
   for (const k in v) $(k).value = v[k];
   ['sat', 'converge'].forEach(id => $(id).checked = false); ['useRecorded', 'returnBase'].forEach(id => $(id).checked = true);
   document.querySelector('input[name=km][value=wildcard]').checked = true; document.querySelector('input[name=wm][value=hard]').checked = true;
