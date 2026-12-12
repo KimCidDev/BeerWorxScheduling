@@ -310,6 +310,7 @@ if (typeof self !== 'undefined' && typeof importScripts === 'function') {
       const v = JSON.parse(JSON.stringify(inp));
       Object.assign(v.params, sc.params);
       if (sc.noNight) v.rules = v.rules.filter(r => r.type !== 'extra');
+      if (sc.techOff != null && v.techs[sc.techOff]) v.techs[sc.techOff].on = false;
       const p = BWS.solve(v, Math.round((inp.params.iters || 3000) * .45), 202);
       self.postMessage({ req, type: 'scen', key: sc.key, m: p.m, unserved: p.unserved.length });
     });

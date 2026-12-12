@@ -5,6 +5,7 @@ Runs entirely in the browser (plain JavaScript, nothing to install). Builds a mo
 - **Problem:** vehicle routing with time windows (VRPTW) — several technicians, many days, a start window per account, service time per visit, 3–6 week visit gaps.
 - **Accounts:** each has a time rule — wildcard (keyed, any time incl. night blocks), opening window, fixed start, or afternoon only — plus taps, service time, closed days and last visit.
 - **Availability:** default shift per technician plus rules (day off, starts after, ends before, extra/night block), added on screen or imported as CSV.
+- **Book size:** one cleaning per account per month. The demo fills the book to the number of active accounts you set (320 by default) with sample accounts cloned from the patterns of the real ones, and the what-if table shows the same month with one technician fewer.
 - **Calendar:** January 2027 by default, Alberta holidays excluded (Jan 1).
 - **Compare with reality:** load the visits actually done (date, tech, account, start, end). The planner plans the same visits for the same team and period, and both are measured with the same distance model, side by side and day by day. The plan can be exported in the same CSV format.
 - **Engine:** cheapest insertion + ruin & recreate local search + 2-opt, in a Web Worker.

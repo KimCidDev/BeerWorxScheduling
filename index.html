@@ -147,6 +147,8 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
     <div class="msg" id="actMsg"></div>
   </fieldset>
   <fieldset style="border:0"><legend>Accounts</legend>
+    <div class="row"><span>Active accounts in the book</span><input type="number" id="bookSize" min="100" max="600" step="10" value="320"></div>
+    <p class="small mut" style="margin:0 0 6px" id="bookNote">One cleaning per account per month. 81 accounts come from the keyed sheet; the rest are samples built from their patterns. Set the real number of active accounts.</p>
     <p class="small mut" style="margin:0 0 6px">Load a CSV of accounts (for example, the full book with real addresses) to replace the 100 in the demo. Copy the current list to see the format.</p>
     <input type="file" id="accFile" accept=".csv,text/csv" aria-label="Accounts CSV file">
     <div class="row"><button class="btn" type="button" id="accCopy">Copy accounts CSV</button><button class="btn" type="button" id="reset">Reset everything</button></div>
@@ -260,7 +262,7 @@ details.tbl summary{cursor:pointer;font-weight:600}
   <div><h3>Rules the planner follows</h3>
     <ul>
       <li>An account can only be visited between 3 and 6 weeks after its last visit (7–10 weeks for every-two-months accounts), and the planner keeps it close to its monthly date — about a month after the last visit — so the cycle doesn't drift. Not skipping a month keeps all 12 cleanings a year.</li>
-      <li>The plan covers scheduled cleanings only. Service calls, installs and other jobs come in during the month, so the technician-days not used by cleanings are the room left for them — plus a daily buffer for calls that come in mid-route.</li>
+      <li>The plan covers scheduled cleanings, one per account per month. Service calls come on top during the day; the daily buffer keeps room for them.</li>
       <li>Keyed accounts are wildcards: any time of day, including night blocks.</li>
       <li>Other accounts start within their window: opening time, fixed start, or afternoon only. Windows come from recorded start times.</li>
       <li>Every route leaves from and returns to the base. Breaks shorten shifts over five hours, and each day keeps a buffer for service calls.</li>
@@ -596,6 +598,7 @@ if (typeof self !== 'undefined' && typeof importScripts === 'function') {
       const v = JSON.parse(JSON.stringify(inp));
       Object.assign(v.params, sc.params);
       if (sc.noNight) v.rules = v.rules.filter(r => r.type !== 'extra');
+      if (sc.techOff != null && v.techs[sc.techOff]) v.techs[sc.techOff].on = false;
       const p = BWS.solve(v, Math.round((inp.params.iters || 3000) * .45), 202);
       self.postMessage({ req, type: 'scen', key: sc.key, m: p.m, unserved: p.unserved.length });
     });
@@ -618,13 +621,42 @@ const dlabel = s => { const n = BWS.dnum(s), d = new Date(n * 864e5); return WD[
 const store = { get(k) { try { return JSON.parse(localStorage.getItem('bwrp.' + k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem('bwrp.' + k, JSON.stringify(v)); } catch (e) {} } };
 
 const labelOf = a => (a.keyed ? 'Wildcard — keyed, no time limit' : a.kind === 'fixed' ? 'Fixed start ' + hm(a.lo) : a.kind === 'after' ? 'Afternoon only — from ' + hm(a.lo) : `Opens ${hm(a.lo)} — start by ${hm(a.hi)}`) + ((a.closed || []).length ? ' · closed ' + a.closed.map(d => WD[d]).join('/') : '');
-const DATA_NOTE = "Data: 100 fictional accounts. 81 follow the patterns of real keyed routes (taps, recorded start and service times, neighbourhoods) under invented names; 19 are samples. Load the real list with Accounts → CSV.";
+const DATA_NOTE = "Data: 81 accounts follow the patterns of real keyed routes (taps, recorded start and service times, neighbourhoods) under invented names; 19 are samples.";
 const DEFAULT_ACCOUNTS = JSON.parse($('accounts-data').textContent);
 $('dataTag').textContent = DATA_NOTE;
 DEFAULT_ACCOUNTS.forEach(a => a.label = labelOf(a));
 const DEF_TECHS = ['Kim', 'Gabriel', 'Donovan', 'Alan'].map(name => ({ name, on: true, start: '06:00', end: '15:30' }));
 const DEF_RULES = [{ id: 1, on: true, tech: 'Kim', from: '2027-01-01', to: '2027-01-31', days: [], type: 'start_after', start: '08:00', end: '', note: 'January: only after 8 am' }];
-let accounts = DEFAULT_ACCOUNTS, techs = store.get('techs') || DEF_TECHS.map(t => ({ ...t })), rules = store.get('rules') || DEF_RULES.map(r => ({ ...r }));
+let imported = false, accounts = DEFAULT_ACCOUNTS, techs = store.get('techs') || DEF_TECHS.map(t => ({ ...t })), rules = store.get('rules') || DEF_RULES.map(r => ({ ...r }));
+function mulberry(a) { return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const SADJ = ['Copper', 'Prairie', 'Chinook', 'Iron', 'Northern', 'Foothills', 'Golden', 'Stone', 'Silver', 'Maple', 'Elbow', 'Twin', 'Lucky', 'Crooked', 'Hidden', 'Big Sky', 'Coyote', 'Ember', 'Granite', 'Aspen', 'Larch', 'Juniper', 'Cedar', 'Magpie', 'Sundance', 'Kestrel', 'Thistle', 'Willow', 'Harvest', 'Lantern', 'Saddle', 'Bluebird', 'Bramble', 'Canyon', 'Driftwood', 'Falcon', 'Glacier', 'Hollow', 'Meadow', 'Pinecone'];
+const SNOUN = ['Tap', 'Barrel', 'Kettle', 'Antler', 'Anchor', 'Fox', 'Mule', 'Pint', 'Grain', 'Bridge', 'Spur', 'Owl', 'Hound', 'Elk', 'Crow', 'Pike', 'Badger', 'Heron', 'Lynx', 'Otter', 'Beaver', 'Moose', 'Raven', 'Trout'];
+const SSUF = ['Pub', 'Taphouse', 'Bar', 'Lounge', 'Kitchen', 'Grill', 'Bistro', 'Eatery', 'Tavern', 'Brewhouse', 'Cantina', 'Social'];
+// Fill the book up to n accounts with samples cloned from the patterns of the real ones (Calgary area only)
+function fillBook(base, n) {
+  if (n <= base.length) return base;
+  const r = mulberry(4242), tpl = base.filter(a => a.lat < 51.35 && a.src !== 'sample'), names = new Set(base.map(a => a.name));
+  const dec = []; for (let d = 1; d <= 31; d++) { const s = '2026-12-' + String(d).padStart(2, '0'), w = BWS.wday(BWS.dnum(s)); if (w < 5 && d !== 25 && d !== 28) dec.push(s); }
+  const out = base.slice();
+  for (let i = base.length; i < n; i++) {
+    const t = tpl[Math.floor(r() * tpl.length)];
+    let name; do { name = SADJ[Math.floor(r() * SADJ.length)] + ' ' + SNOUN[Math.floor(r() * SNOUN.length)] + ' ' + SSUF[Math.floor(r() * SSUF.length)]; } while (names.has(name)); names.add(name);
+    const keyed = r() < .1, ang = r() * 6.283, rad = .004 + r() * .02;
+    const taps = Math.max(1, Math.round((t.taps || 4) * (.7 + r() * .6)));
+    const svc = t.svc ? Math.round(t.svc * (.75 + r() * .5)) : null;
+    const a = { id: i + 1, name, src: 'sample', group: '', area: t.area, lat: +(t.lat + Math.sin(ang) * rad).toFixed(5), lng: +(t.lng + Math.cos(ang) * rad * 1.6).toFixed(5), taps, keyed,
+      kind: keyed ? 'wildcard' : t.kind === 'wildcard' ? 'window' : t.kind, lo: keyed ? 0 : t.kind === 'wildcard' ? 600 : t.lo, hi: keyed ? 1440 : t.kind === 'wildcard' ? 840 : t.hi, svc,
+      recEarliest: '', recAvg: '', closed: r() < .15 ? [0] : [], perYear: 12, minGap: 21, maxGap: 42, last: dec[Math.floor(r() * dec.length)], crew2: false };
+    a.label = labelOf(a); out.push(a);
+  }
+  return out;
+}
+function applyBook() {
+  if (imported) return;
+  const n = Math.max(DEFAULT_ACCOUNTS.length, Math.min(600, +$('bookSize').value || DEFAULT_ACCOUNTS.length));
+  accounts = fillBook(DEFAULT_ACCOUNTS, n); byId = new Map(accounts.map(a => [a.id, a]));
+  $('dataTag').textContent = DATA_NOTE + (n > DEFAULT_ACCOUNTS.length ? ` Filled to ${n} accounts with samples built from the same patterns.` : '');
+}
 let byId = new Map(accounts.map(a => [a.id, a]));
 let plan = null, planned = null, actual = null, actualPlan = null, view = 'plan', scen = {}, req = 0, worker = null, timer, dayF = '', techF = -1, sel = null;
 
@@ -723,7 +755,8 @@ $('accFile').addEventListener('change', async e => {
   });
   if (!out.length) { $('accMsg').innerHTML = '<span class="bad">No valid rows. Needed: name, lat, lng and last_visit (YYYY-MM-DD).</span>'; return; }
   out.forEach(a => a.label = labelOf(a));
-  accounts = out; byId = new Map(accounts.map(a => [a.id, a]));
+  imported = true; accounts = out; byId = new Map(accounts.map(a => [a.id, a]));
+  $('bookSize').disabled = true; $('bookNote').textContent = 'Using the imported list. Reset everything to go back to the demo book.';
   $('accMsg').innerHTML = `<span class="good">${out.length} accounts loaded.</span>` + (bad.length ? ` <span class="bad">Skipped line ${bad.slice(0, 12).join(', ')}${bad.length > 12 ? '…' : ''}.</span>` : '');
   $('dataTag').textContent = `Data: ${out.length} accounts loaded from ${f.name}. Stays in this browser — nothing is uploaded.`;
   renderAccounts(); schedule();
@@ -738,7 +771,7 @@ function params() {
     roadFactor: Math.max(1, n('roadFactor')), vUrban: Math.max(10, n('vUrban')), vHwy: Math.max(20, n('vHwy')),
     lPer100: n('lPer100'), fuelPrice: n('fuelPrice'), hourCost: n('hourCost'), returnBase: $('returnBase').checked, converge: $('converge').checked,
     keyMode: document.querySelector('input[name=km]:checked').value, earlyDays: Math.max(1, n('earlyDays') || 5),
-    hardWin: document.querySelector('input[name=wm]:checked').value === 'hard', latePen: n('latePen'), balW: 4, iters: 5000
+    hardWin: document.querySelector('input[name=wm]:checked').value === 'hard', latePen: n('latePen'), balW: 4, iters: accounts.length > 150 ? 3000 : 5000
   };
 }
 function scenarios(P) {
@@ -747,6 +780,8 @@ function scenarios(P) {
   for (const k in km) if (k !== P.keyMode) L.push({ key: km[k], params: { keyMode: k } });
   L.push({ key: P.converge ? 'Free routing (no start-far rule)' : 'Start far, work back to base', params: { converge: !P.converge } });
   if (rules.some(r => r.on && r.type === 'extra')) L.push({ key: 'Without extra / night blocks', noNight: true, params: {} });
+  const on = techs.map((t, i) => t.on ? i : -1).filter(i => i >= 0);
+  if (on.length > 1) L.push({ key: `With ${on.length - 1} technicians (one fewer)`, params: {}, techOff: on[on.length - 1] });
   if (P.dayPen > 0) L.push({ key: 'Any date in the 3–6 week window', params: { dayPen: 0 } });
   if (P.hardWin) L.push({ key: 'Windows as preferences', params: { hardWin: false } });
   return L;
@@ -845,10 +880,10 @@ function show() {
   $('status').textContent = `Built in ${fmt(planned.ms / 1000, 1)} s · ${days.length} working days · ${planned.slots} technician shifts available · ${actual ? actual.ids.size + ' accounts from the actual schedule' : accounts.length + ' accounts'}`;
   $('headline').textContent = `${m.served} of ${m.due} due accounts scheduled in ${m.used} technician-days`;
   const avail = planned.slots;
-  $('subline').textContent = `${dlabel(days[0])} – ${dlabel(days[days.length - 1])}. ${fmt(m.km)} km and ${fmt(m.travelH, 1)} h of driving for ${fmt(m.svcH, 1)} h of service — ${fmt(m.travelH / Math.max(1e-9, m.travelH + m.svcH) * 100)}% of field time is on the road. Cleanings fill ${m.used} of ${avail} technician-days; the rest is the room left for service calls, installs and other work.`;
+  $('subline').textContent = `${dlabel(days[0])} – ${dlabel(days[days.length - 1])}. ${fmt(m.km)} km and ${fmt(m.travelH, 1)} h of driving for ${fmt(m.svcH, 1)} h of service — ${fmt(m.travelH / Math.max(1e-9, m.travelH + m.svcH) * 100)}% of field time is on the road. Cleanings fill ${m.used} of ${avail} technician-days.`;
   const tiles = [
     ['Accounts scheduled', `${m.served}<small style="font-size:16px">/${m.due}</small>`, m.unserved ? `${m.unserved} not scheduled` : 'all due accounts placed'],
-    ['Days on cleanings', `${m.used}<small style="font-size:16px">/${avail}</small>`, `${fmt(m.perDay, 1)} cleanings per day · ${avail - m.used} days left for service calls and other work`],
+    ['Days on cleanings', `${m.used}<small style="font-size:16px">/${avail}</small>`, `${fmt(m.perDay, 1)} cleanings per technician-day`],
     ['Km driven', fmt(m.km), `${fmt(m.kmPerAcc, 1)} km per account`],
     ['Fuel', money(m.fuel), `${fmt(m.fuelL)} L`],
     ['Driving vs service', `${fmt(m.travelH, 0)} h`, `vs ${fmt(m.svcH, 0)} h on site`],
@@ -863,6 +898,7 @@ function show() {
 }
 const SCEN_HELP = {
   'Current settings': 'The plan shown on this page.',
+  'one fewer': 'Same month with one technician off for the whole period.',
   'Keyed as wildcards': 'Keyed accounts at any time of day, fitted where they cost least.',
   'Keyed early in the period': 'All keyed accounts in the first working days. Accounts not due yet by then (3-week minimum) cannot be pulled forward.',
   'Keyed as normal accounts': 'Keyed accounts only at their usual recorded start times.',
@@ -879,7 +915,7 @@ function renderScen(done) {
   const cell = (v, base, f, abs) => { if (base == null) return f(v); const d = abs ? v - base : base ? (v - base) / base * 100 : 0; const t = abs ? (d ? (d > 0 ? '+' : '') + d : '') : Math.abs(d) >= .5 ? (d > 0 ? '+' : '−') + fmt(Math.abs(d)) + '%' : ''; return f(v) + (t ? `<br><span class="small ${d > 0 ? 'bad' : 'good'}">${t}</span>` : ''); };
   $('scen').innerHTML = `<div class="scroll"><table class="ctab"><thead><tr><th>Scenario</th><th>Km</th><th>Tech-days</th><th>Driving</th><th>Not placed</th></tr></thead><tbody>${rows.map(r => {
     const b = r.cur ? null : cur;
-    return `<tr${r.cur ? ' style="font-weight:600"' : ''}><td>${esc(r.key)}<br><span class="small mut" style="font-weight:400">${esc(SCEN_HELP[r.key] || '')}</span></td>${r.m ? `<td class="n">${cell(r.m.km, b && b.m.km, v => fmt(v))}</td><td class="n">${cell(r.m.used, b && b.m.used, v => fmt(v))}</td><td class="n">${cell(r.m.travelH, b && b.m.travelH, v => fmt(v, 1) + ' h')}</td><td class="n">${cell(r.unserved, b && b.unserved, v => fmt(v), true)}</td>` : '<td colspan="4" class="mut small">calculating…</td>'}</tr>`;
+    return `<tr${r.cur ? ' style="font-weight:600"' : ''}><td>${esc(r.key)}<br><span class="small mut" style="font-weight:400">${esc(SCEN_HELP[r.key] || (/one fewer/.test(r.key) ? SCEN_HELP['one fewer'] : ''))}</span></td>${r.m ? `<td class="n">${cell(r.m.km, b && b.m.km, v => fmt(v))}</td><td class="n">${cell(r.m.used, b && b.m.used, v => fmt(v))}</td><td class="n">${cell(r.m.travelH, b && b.m.travelH, v => fmt(v, 1) + ' h')}</td><td class="n">${cell(r.unserved, b && b.unserved, v => fmt(v), true)}</td>` : '<td colspan="4" class="mut small">calculating…</td>'}</tr>`;
   }).join('')}</tbody></table></div>`;
 }
 function renderWorkload() {
@@ -1010,12 +1046,13 @@ function renderAccounts() {
 }
 
 /* ---------- wiring ---------- */
+$('bookSize').addEventListener('change', () => { applyBook(); renderAccounts(); });
 document.querySelectorAll('aside fieldset input:not([data-t]):not([type=file]), aside fieldset select').forEach(el => {
   if (el.closest('.addrule') || el.closest('#rules')) return;
   el.addEventListener('change', schedule);
 });
 $('reset').addEventListener('click', () => {
-  techs = DEF_TECHS.map(t => ({ ...t })); rules = DEF_RULES.map(r => ({ ...r })); accounts = DEFAULT_ACCOUNTS; byId = new Map(accounts.map(a => [a.id, a]));
+  techs = DEF_TECHS.map(t => ({ ...t })); rules = DEF_RULES.map(r => ({ ...r })); imported = false; $('bookSize').disabled = false; $('bookSize').value = 320; applyBook();
   store.set('techs', null); store.set('rules', null);
   const v = { from: '2027-01-01', to: '2027-01-31', holidays: '2027-01-01', dayPen: 3, pause: 30, reserve: 30, earlyDays: 5, latePen: 1.5, svcBase: 35, svcPerTap: 5.5, prioW: 1, roadFactor: 1.35, vUrban: 35, vHwy: 90, lPer100: 13.5, fuelPrice: 1.45, hourCost: 35 };
   for (const k in v) $(k).value = v[k];
@@ -1025,7 +1062,7 @@ $('reset').addEventListener('click', () => {
   $('accMsg').textContent = '';
   renderTechs(); renderRules(); renderAccounts(); schedule();
 });
-renderTechs(); renderRules(); renderRDays(); renderAccounts(); run();
+applyBook(); renderTechs(); renderRules(); renderRDays(); renderAccounts(); run();
 }
 </script>
 </body>
