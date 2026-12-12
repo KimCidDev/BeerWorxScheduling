@@ -671,7 +671,7 @@ line([[51.17, -114.06], [51.16, -114.20], [51.10, -114.25], [51.03, -114.24], [5
 [['Calgary', 51.10, -114.17], ['Airdrie', 51.31, -114.02], ['Cochrane', 51.205, -114.47], ['Chestermere', 51.065, -113.82], ['Okotoks', 50.71, -113.975], ['Strathmore', 51.055, -113.40], ['High River', 50.565, -113.87], ['Crossfield', 51.43, -114.0], ['Carstairs', 51.565, -114.06], ['Didsbury', 51.665, -114.10], ['Olds', 51.80, -114.07]].forEach(([t, la, lo]) =>
   L.marker([la, lo], { icon: L.divIcon({ className: '', html: `<span class="lbl">${t}</span>`, iconSize: [0, 0] }), interactive: false, keyboard: false }).addTo(sk));
 let tileFail = 0;
-const tiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { subdomains: 'abcd', maxZoom: 18, attribution: '© OpenStreetMap, © CARTO' });
+const tiles = L.tileLayer('https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?key=cb1_5p2s_1_e90f60a251db03a74131e7a9', { maxZoom: 18, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, © <a href="https://carto.com/attributions">CARTO</a>' });
 tiles.on('tileerror', () => { if (++tileFail === 4) $('tilenote').textContent = 'Street map unavailable in this viewer — showing a simplified map (highways, Bow River, towns). The GitHub Pages version shows the full street map.'; });
 tiles.on('tileload', () => sk.remove());
 tiles.addTo(map);
