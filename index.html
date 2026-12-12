@@ -101,8 +101,9 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
         <button class="btn pri" type="button" id="rAdd">Add rule</button>
       </div>
     </details>
-    <details><summary class="small" style="cursor:pointer;font-weight:600;margin-top:6px">Import availability (CSV)</summary>
-      <p class="small mut" style="margin:6px 0">Columns: tech, from, to, weekdays, type, start, end, note. Type is off, start_after, end_before or extra. Weekdays like Mon;Wed or blank for every day.</p>
+    <p class="small" style="margin:6px 0 0">Technicians fill in their month on <a href="availability.html" target="_blank" rel="noopener">the availability page</a> and send the message to Alex. Paste it below, as is.</p>
+    <details><summary class="small" style="cursor:pointer;font-weight:600;margin-top:6px">Import availability (paste message or CSV)</summary>
+      <p class="small mut" style="margin:6px 0">Paste a message from the availability page, or a CSV with columns: tech, from, to, weekdays, type, start, end, note. Type is off, start_after, end_before or extra. Weekdays like Mon;Wed or blank for every day.</p>
       <input type="file" id="availFile" accept=".csv,text/csv" aria-label="Availability CSV file">
       <textarea id="availText" aria-label="Paste availability CSV"></textarea>
       <div class="row"><button class="btn" type="button" id="availTpl">Insert template</button><button class="btn pri" type="button" id="availImport">Import</button></div>
@@ -715,7 +716,8 @@ const TPL = 'tech,from,to,weekdays,type,start,end,note\nKim,2027-01-01,2027-01-3
 $('availTpl').addEventListener('click', () => { $('availText').value = TPL; });
 $('availFile').addEventListener('change', async e => { const f = e.target.files[0]; if (f) $('availText').value = await f.text(); });
 $('availImport').addEventListener('click', () => {
-  const rows = parseCSV($('availText').value), names = new Set(techs.map(t => t.name.toLowerCase())), bad = [];
+  const raw = $('availText').value, hi = raw.toLowerCase().search(/tech\s*,\s*from\s*,/);
+  const rows = parseCSV(hi >= 0 ? raw.slice(hi) : raw), names = new Set(techs.map(t => t.name.toLowerCase())), bad = [];
   const types = { off: 'off', day_off: 'off', start_after: 'start_after', starts_after: 'start_after', end_before: 'end_before', ends_before: 'end_before', extra: 'extra', night: 'extra' };
   let n = 0;
   rows.forEach((r, i) => {

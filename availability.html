@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beerworx availability</title>
+<meta name="claude:search" content="Monthly availability form for field technicians: pick your name, tap days on a month calendar to mark days off, late starts, early finishes or extra night blocks, then copy a WhatsApp-ready message that the route planner can import. Shift availability calendar, staff availability submission.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,600&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1217);--ink:light-dark(#10131a,#e9ebf1);--mut:light-dark(#5a6070,#9ba3b4);--line:light-dark(#e2e5ea,#272c36);--panel:light-dark(#f5f6f8,#161a22);--blue:light-dark(#0b4f8a,#64aefc);--red:light-dark(#c1121f,#ff6670);--ok:light-dark(#0f7b5f,#3fd1a2);--amber:light-dark(#b45309,#f6b04a);--violet:light-dark(#6d28d9,#b794f6)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Literata,Georgia,serif;font-weight:600;line-height:1.1;margin:0}
+.wrap{max-width:760px;margin:0 auto;padding:0 16px}
+button,input,select,textarea{font:inherit;color:inherit}
+input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.mut{color:var(--mut)}.small{font-size:13px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{border-bottom:1px solid var(--line);padding:20px 0 16px}
+header h1{font-size:clamp(28px,6vw,40px)}
+header p{margin:6px 0 0;color:var(--mut)}
+.due{display:inline-block;margin-top:10px;font-size:14px;font-weight:600;padding:3px 10px;border-radius:99px;border:1px solid var(--line)}
+.due.late{border-color:var(--red);color:var(--red)}
+</style>
+<header><div class="wrap">
+  <h1 id="title">Availability for next month</h1>
+  <p>Tap the days that are different from your normal shift. Then copy the message and send it to Alex — the route planner reads it as is.</p>
+  <span class="due" id="due"></span>
+</div></header>
+
+<style>
+.top{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px;margin:16px 0}
+.top label{display:grid;gap:4px;font-size:14px;font-weight:500}
+.top select,.top input{padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font-size:16px;width:100%}
+.modes{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.modes button{display:flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--bg);border-radius:9px;padding:8px 12px;min-height:44px;cursor:pointer;font-size:15px}
+.modes button[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink);font-weight:600}
+.sw{width:14px;height:14px;border-radius:4px;flex:none}
+.modeTimes{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:15px;margin:4px 0 12px;min-height:44px}
+.modeTimes input{padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font-size:16px}
+</style>
+<main class="wrap">
+  <div class="top">
+    <label>Your name<select id="tech"><option>Kim</option><option>Gabriel</option><option>Donovan</option><option>Alan</option></select></label>
+    <label>Month<input type="month" id="month"></label>
+    <label>Normal shift<span style="display:flex;gap:6px;align-items:center"><input type="time" id="sStart" value="06:00" aria-label="Normal start"> – <input type="time" id="sEnd" value="15:30" aria-label="Normal end"></span></label>
+  </div>
+
+  <h2 style="font-size:20px">1. Pick what to mark</h2>
+  <div class="modes" id="modes"></div>
+  <div class="modeTimes" id="modeTimes"></div>
+
+<style>
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin-top:6px}
+.cal .h{text-align:center;font-size:12px;color:var(--mut);font-weight:600;padding:4px 0}
+.cal button{border:1px solid var(--line);background:var(--panel);border-radius:10px;min-height:62px;padding:5px 3px;cursor:pointer;display:grid;align-content:start;justify-items:center;gap:2px;font-size:17px;font-weight:600}
+.cal button small{font-size:11px;font-weight:500;line-height:1.15;text-align:center;color:inherit}
+.cal button.we{opacity:.55}
+.cal button[data-m=off]{background:var(--red);border-color:var(--red);color:#fff}
+.cal button[data-m=start_after]{background:var(--amber);border-color:var(--amber);color:#fff}
+.cal button[data-m=end_before]{background:var(--blue);border-color:var(--blue);color:#fff}
+.cal button[data-m=extra]{background:var(--violet);border-color:var(--violet);color:#fff}
+.cal .blank{visibility:hidden}
+.tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.btn{border:1px solid var(--line);background:var(--bg);border-radius:9px;padding:9px 14px;min-height:44px;cursor:pointer;font-size:15px}
+.btn.pri{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600}
+</style>
+  <h2 style="font-size:20px;margin-top:10px">2. Tap the days</h2>
+  <p class="small mut" style="margin:2px 0 0">Tap again to clear a day. Days you leave grey are your normal shift.</p>
+  <div class="cal" id="cal"></div>
+  <div class="tools"><button class="btn" type="button" id="clear">Clear month</button></div>
+
+<style>
+.out{margin:22px 0 40px;border:1px solid var(--line);border-radius:12px;padding:14px}
+.out pre{white-space:pre-wrap;font:14px/1.45 ui-monospace,Menlo,monospace;background:var(--panel);border-radius:8px;padding:10px;margin:8px 0;max-height:340px;overflow:auto}
+.msg{font-size:14px;min-height:20px}
+</style>
+  <section class="out">
+    <h2 style="font-size:20px">3. Send it</h2>
+    <p class="small mut" style="margin:4px 0 0" id="sumLine"></p>
+    <pre id="preview"></pre>
+    <div class="tools"><button class="btn pri" type="button" id="copy">Copy message</button><a class="btn" id="wa" href="#" target="_blank" rel="noopener" style="text-decoration:none;display:inline-flex;align-items:center">Open in WhatsApp</a></div>
+    <div class="msg" id="copyMsg"></div>
+    <p class="small mut">Nothing is sent from this page: your choices stay in this browser until you send the message yourself.</p>
+  </section>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MODES = [
+  { k: 'start_after', label: 'Start after', color: 'var(--amber)', t1: '07:45', hint: 'e.g. daycare drop-off' },
+  { k: 'end_before', label: 'Finish by', color: 'var(--blue)', t1: '14:00', hint: 'e.g. pick-up' },
+  { k: 'off', label: 'Day off', color: 'var(--red)' },
+  { k: 'extra', label: 'Extra / night block', color: 'var(--violet)', t1: '20:00', t2: '23:30', hint: 'night blocks are keyed accounts only' }
+];
+const fmt12 = s => { const [h, m] = s.split(':').map(Number); return (h % 12 || 12) + ':' + String(m).padStart(2, '0') + (h < 12 ? ' am' : ' pm'); };
+const pad = n => String(n).padStart(2, '0');
+const store = { get(k) { try { return JSON.parse(localStorage.getItem('bwav.' + k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem('bwav.' + k, JSON.stringify(v)); } catch (e) {} } };
+
+// next month by default; deadline = the 15th of the current month (override with ?due=20)
+const now = new Date(), nm = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+const dueDay = Math.max(1, Math.min(28, +(new URLSearchParams(location.search).get('due')) || 15));
+$('month').value = store.get('month') || nm.getFullYear() + '-' + pad(nm.getMonth() + 1);
+$('tech').value = store.get('tech') || 'Kim';
+let mode = 'start_after', times = {}; MODES.forEach(m => times[m.k] = { t1: m.t1, t2: m.t2 });
+let marks = store.get('marks') || {}; // 'YYYY-MM-DD' -> {k, t1, t2}
+
+function renderModes() {
+  $('modes').innerHTML = MODES.map(m => `<button type="button" data-k="${m.k}" aria-pressed="${mode === m.k}"><span class="sw" style="background:${m.color}"></span>${m.label}</button>`).join('');
+  const m = MODES.find(x => x.k === mode), t = times[mode];
+  $('modeTimes').innerHTML = m.t1 ? `<span>${m.label}</span><input type="time" id="t1" value="${t.t1}" step="900" aria-label="Time">${m.t2 ? ` to <input type="time" id="t2" value="${t.t2}" step="900" aria-label="Until">` : ''}<span class="small mut">${m.hint}</span>` : '<span class="small mut">No work that day.</span>';
+}
+$('modes').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; mode = b.dataset.k; renderModes(); });
+$('modeTimes').addEventListener('change', e => { if (e.target.id === 't1') times[mode].t1 = e.target.value; if (e.target.id === 't2') times[mode].t2 = e.target.value; });
+
+function monthDays() {
+  const [y, m] = $('month').value.split('-').map(Number), n = new Date(y, m, 0).getDate(), out = [];
+  for (let d = 1; d <= n; d++) out.push({ s: `${y}-${pad(m)}-${pad(d)}`, d, w: new Date(y, m - 1, d).getDay() });
+  return out;
+}
+function tag(x) { return x.k === 'off' ? 'off' : x.k === 'start_after' ? 'after ' + fmt12(x.t1).replace(' ', '') : x.k === 'end_before' ? 'by ' + fmt12(x.t1).replace(' ', '') : fmt12(x.t1).replace(' ', '') + '–' + fmt12(x.t2).replace(' ', ''); }
+function renderCal() {
+  const days = monthDays();
+  $('cal').innerHTML = WD.map(w => `<div class="h">${w}</div>`).join('') + Array.from({ length: days[0].w }, () => '<div class="blank"></div>').join('') +
+    days.map(x => { const m = marks[x.s]; return `<button type="button" data-s="${x.s}" ${m ? `data-m="${m.k}"` : ''} class="${x.w === 0 || x.w === 6 ? 'we' : ''}" aria-label="${x.s}${m ? ': ' + tag(m) : ''}">${x.d}${m ? `<small>${tag(m)}</small>` : ''}</button>`; }).join('');
+  out();
+}
+$('cal').addEventListener('click', e => {
+  const b = e.target.closest('button[data-s]'); if (!b) return;
+  const s = b.dataset.s, cur = marks[s], t = times[mode];
+  if (cur && cur.k === mode && cur.t1 === t.t1 && cur.t2 === t.t2) delete marks[s]; else marks[s] = { k: mode, t1: t.t1, t2: t.t2 };
+  store.set('marks', marks); renderCal();
+});
+$('clear').addEventListener('click', () => { monthDays().forEach(x => delete marks[x.s]); store.set('marks', marks); renderCal(); });
+
+// consecutive days with the same mark become one row
+function rows() {
+  const days = monthDays().filter(x => marks[x.s]), R = [];
+  for (const x of days) {
+    const m = marks[x.s], last = R[R.length - 1];
+    if (last && last.k === m.k && last.t1 === m.t1 && last.t2 === m.t2 && last.toD === x.d - 1) { last.to = x.s; last.toD = x.d; }
+    else R.push({ ...m, from: x.s, to: x.s, fromD: x.d, toD: x.d });
+  }
+  return R;
+}
+function out() {
+  const tech = $('tech').value, R = rows(), [y, m] = $('month').value.split('-').map(Number);
+  const mName = new Date(y, m - 1, 1).toLocaleDateString('en-CA', { month: 'long', year: 'numeric' });
+  $('title').textContent = 'Availability for ' + mName;
+  const due = new Date(y, m - 2, dueDay), late = new Date() > new Date(y, m - 2, dueDay, 23, 59);
+  $('due').textContent = (late ? 'Past the deadline: ' : 'Due by ') + due.toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' });
+  $('due').className = 'due' + (late ? ' late' : '');
+  const mon = new Date(y, m - 1, 1).toLocaleDateString('en-CA', { month: 'short' });
+  const range = r => r.fromD === r.toD ? `${mon} ${r.fromD}` : `${mon} ${r.fromD}–${r.toD}`;
+  const human = r => r.k === 'off' ? 'Off' : r.k === 'start_after' ? 'Start after ' + fmt12(r.t1) : r.k === 'end_before' ? 'Finish by ' + fmt12(r.t1) : `Extra block ${fmt12(r.t1)}–${fmt12(r.t2)}`;
+  const lines = [`Availability — ${tech} — ${mName}`, `Normal shift ${fmt12($('sStart').value)}–${fmt12($('sEnd').value)}, every other weekday.`];
+  if (R.length) R.forEach(r => lines.push(`• ${range(r)}: ${human(r)}`)); else lines.push('• No changes: normal shift all month.');
+  lines.push('', 'tech,from,to,weekdays,type,start,end,note');
+  R.forEach(r => lines.push([tech, r.from, r.to, '', r.k, r.k === 'off' ? '' : r.t1, r.k === 'extra' ? r.t2 : '', 'sent by ' + tech].join(',')));
+  const txt = lines.join('\n');
+  $('preview').textContent = txt;
+  $('sumLine').textContent = R.length ? `${Object.keys(marks).filter(s => s.startsWith($('month').value)).length} days marked, ${R.length} line${R.length > 1 ? 's' : ''} for the planner.` : 'No days marked yet.';
+  $('wa').href = 'https://wa.me/?text=' + encodeURIComponent(txt);
+  return txt;
+}
+$('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(out()); $('copyMsg').innerHTML = '<span style="color:var(--ok)">Copied — paste it in your chat with Alex.</span>'; }
+  catch (e) { $('copyMsg').textContent = 'Copy was blocked here — select the text above and copy it.'; }
+});
+['tech', 'month', 'sStart', 'sEnd'].forEach(id => $(id).addEventListener('change', () => { store.set('tech', $('tech').value); store.set('month', $('month').value); renderCal(); }));
+renderModes(); renderCal();
+}
+</script>
+</body>
+</html>
