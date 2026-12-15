@@ -29,12 +29,15 @@ input:focus-visible,select:focus-visible,button:focus-visible,textarea:focus-vis
 header{border-bottom:1px solid var(--line);padding:22px 0 18px}
 header h1{font-size:clamp(28px,4vw,44px)}
 header p{margin:8px 0 0;max-width:80ch;color:var(--mut)}
+.unlock{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:10px}
+.unlock input{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font-size:16px;width:220px}
 .tag{display:inline-block;font-size:13px;padding:2px 9px;border-radius:99px;background:var(--panel);border:1px solid var(--line);margin:10px 6px 0 0}
 </style>
 <header><div class="wrap">
   <h1 id="headline">Daily maintenance routes, built by an algorithm</h1>
   <p id="subline">One planning period, the accounts that fall due in it, the team's real availability. Change any setting on the left and the whole plan is rebuilt.</p>
   <span class="tag" id="dataTag"></span>
+  <form id="unlock" class="unlock" autocomplete="off"><label for="pw" class="small">Beerworx team: passphrase for the real accounts</label><span style="display:flex;gap:6px"><input type="password" id="pw" autocomplete="current-password"><button class="btn pri" type="submit">Unlock</button></span><span class="small" id="pwMsg"></span></form>
   <span class="tag">Base: Beer Worx Inc., 1259 Highfield Cres SE</span>
 </div></header>
 
@@ -301,6 +304,7 @@ details.tbl summary{cursor:pointer;font-weight:600}
 </div>
 
 <script type="application/json" id="accounts-data">/*ACCOUNTS*/</script>
+/*SECURE*/
 <script id="solver">
 /*SOLVER*/
 </script>
@@ -318,7 +322,8 @@ const money = v => '$' + fmt(v);
 const dlabel = s => { const n = BWS.dnum(s), d = new Date(n * 864e5); return WD[BWS.wday(n)] + ' ' + d.toLocaleDateString('en-CA', { month: 'short', day: 'numeric', timeZone: 'UTC' }); };
 const store = { get(k) { try { return JSON.parse(localStorage.getItem('bwrp.' + k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem('bwrp.' + k, JSON.stringify(v)); } catch (e) {} } };
 
-const labelOf = a => (a.keyed ? 'Wildcard — keyed, no time limit' : a.kind === 'fixed' ? 'Fixed start ' + hm(a.lo) : a.kind === 'after' ? 'Afternoon only — from ' + hm(a.lo) : `Opens ${hm(a.lo)} — start by ${hm(a.hi)}`) + ((a.closed || []).length ? ' · closed ' + a.closed.map(d => WD[d]).join('/') : '');
+const NTH = ['', '1st', '2nd', '3rd', '4th'];
+const labelOf = a => (a.keyed ? 'Wildcard — keyed, no time limit' : a.kind === 'fixed' ? 'Fixed start ' + hm(a.lo) : a.kind === 'after' ? 'Afternoon only — from ' + hm(a.lo) : `Opens ${hm(a.lo)} — start by ${hm(a.hi)}`) + ((a.closed || []).length ? ' · closed ' + a.closed.map(d => WD[d]).join('/') : '') + ((a.only || []).length ? ' · only ' + a.only.map(d => WD[d]).join('/') : '') + (a.nth ? ` · ${NTH[a.nth[0]]} ${WD[a.nth[1]]} of the month` : '');
 const DATA_NOTE = /*NOTE*/'';
 const DEFAULT_ACCOUNTS = JSON.parse($('accounts-data').textContent);
 $('dataTag').textContent = DATA_NOTE;
@@ -555,7 +560,7 @@ $('actImport').addEventListener('click', () => {
 function measureActual() {
   actualPlan = null;
   if (!actual) return;
-  actualPlan = BWS.measure({ accounts, params: JSON.parse(JSON.stringify(planned.P)) }, actual.visits);
+  actualPlan = BWS.measure({ accounts, techs: techs.map(t => ({ ...t })), params: JSON.parse(JSON.stringify(planned.P)) }, actual.visits.filter(v => { const a = byId.get(v.id); return a && a.lat != null; }).map(v => ({ ...v })));
   actualPlan.P = planned.P; actualPlan.days = planned.days;
 }
 function setView(v) {
@@ -574,7 +579,8 @@ function renderCmp() {
   const dk = (pl, d) => pl.routes.filter(r => r.date === d).reduce((s, r) => s + r.km, 0);
   const dv = (pl, d) => pl.routes.filter(r => r.date === d).reduce((s, r) => s + r.stops.length, 0);
   const kmD = a.km ? (p.km - a.km) / a.km * 100 : 0;
-  c.innerHTML = `<h2>Actual schedule × plan, same visits</h2>
+  const approx = actual.real ? `<p class="small" style="margin:0 0 10px;padding:8px 10px;border-radius:8px;background:var(--panel)"><b>Read with care:</b> ${accounts.filter(x => x.locConf === 'route').length} accounts are placed at the middle of the route Alex put them in, and ${accounts.filter(x => x.lat == null).length} have no location yet. That makes his routes look shorter than they are. Alex's days are timed from his visit order with the same travel model; his sheet has no start times. The km gap means nothing until the addresses are confirmed.</p>` : '';
+  c.innerHTML = `<h2>Actual schedule × plan, same visits</h2>${approx}
     <p style="margin:0 0 10px">${p.served < a.served ? `<span class="bad">The plan placed ${p.served} of ${a.served} visits — see "Not scheduled" before comparing.</span> ` : ''}For the ${a.served} visits actually done, the plan drives <b>${fmt(p.km)} km</b> against <b>${fmt(a.km)} km</b> (${kmD <= 0 ? '−' : '+'}${fmt(Math.abs(kmD))}%). Both are measured the same way: straight line × road factor, from and back to the base.</p>
     <div class="scroll"><table class="ctab"><thead><tr><th></th><th>Actual</th><th>Plan</th><th>Difference</th></tr></thead><tbody>${rows.map(([l, k, f]) => { const d = a[k] ? (p[k] - a[k]) / a[k] * 100 : 0; return `<tr><td>${l}</td><td class="n">${f(a[k])}</td><td class="n">${f(p[k])}</td><td class="n">${Math.abs(d) < .5 ? '=' : (d > 0 ? '+' : '−') + fmt(Math.abs(d)) + '%'}</td></tr>`; }).join('')}</tbody></table></div>
     <details style="margin-top:10px;border:0;padding:0"><summary class="small" style="cursor:pointer;font-weight:600">Day by day</summary><div class="scroll"><table class="ctab"><thead><tr><th>Day</th><th>Actual visits</th><th>Actual km</th><th>Plan visits</th><th>Plan km</th></tr></thead><tbody>${days.map(d => `<tr><td>${dlabel(d)}</td><td class="n">${dv(actualPlan, d)}</td><td class="n">${fmt(dk(actualPlan, d))}</td><td class="n">${dv(planned, d)}</td><td class="n">${fmt(dk(planned, d))}</td></tr>`).join('')}</tbody></table></div></details>`;
@@ -584,6 +590,35 @@ function planCSV() {
 }
 $('planCopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(planCSV()); $('planMsg').textContent = 'Copied.'; } catch (e) { $('planMsg').textContent = 'Copy was blocked here — use Download.'; } });
 $('planDl').addEventListener('click', () => { $('planDl').href = URL.createObjectURL(new Blob([planCSV()], { type: 'text/csv' })); });
+
+/* ---------- real accounts, encrypted in the page ---------- */
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function decryptReal(pw) {
+  const d = JSON.parse($('secure-data').textContent);
+  const km = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(d.salt), iterations: d.iter, hash: 'SHA-256' }, km, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(d.iv) }, key, b64(d.ct))));
+}
+function applyReal(R) {
+  R.accounts.forEach(a => a.label = labelOf(a));
+  imported = true; accounts = R.accounts; byId = new Map(accounts.map(a => [a.id, a]));
+  techs = R.techNames.map((n, i) => ({ name: n, on: true, start: '06:00', end: '17:30' }));
+  rules = []; nightTechs = []; renderTechs(); renderRules(); renderNightTechs();
+  $('from').value = R.from; $('to').value = R.to; $('bookSize').disabled = true;
+  $('bookNote').textContent = 'Using the real accounts from Alex\'s January schedule.';
+  actual = { visits: R.visits, ids: new Set(R.visits.map(v => v.id)), miss: new Map(), bad: [], real: true };
+  const n = accounts.length, rt = accounts.filter(a => a.locConf === 'route').length, no = accounts.filter(a => a.lat == null).length;
+  $('dataTag').textContent = `Real Beerworx data: ${n} active accounts and Alex's January schedule (${R.visits.length} visits). Locations: ${n - rt - no} placed by area, ${rt} inferred from Alex's route (to confirm), ${no} still needed.`;
+  $('actMsg').innerHTML = '<span class="good">Alex\'s January schedule is loaded as the actual schedule.</span>';
+  renderAccounts(); setView('plan'); schedule();
+}
+if ($('secure-data')) {
+  $('unlock').addEventListener('submit', async e => {
+    e.preventDefault(); $('pwMsg').textContent = 'Unlocking…';
+    try { const R = await decryptReal($('pw').value); $('pw').value = ''; $('unlock').hidden = true; applyReal(R); }
+    catch (err) { $('pwMsg').innerHTML = '<span class="bad">Wrong passphrase.</span>'; }
+  });
+} else $('unlock').hidden = true;
 
 /* ---------- results ---------- */
 function show() {
@@ -668,9 +703,11 @@ function renderWorkload() {
 function renderUn() {
   const un = planned.unserved, nd = planned.notDue;
   $('unCard').innerHTML = `<h2>Not scheduled</h2>
-    <p style="margin:0">${un.length ? `${un.length} due account${un.length > 1 ? 's' : ''} could not be placed:` : 'Every account due in this period has a route.'}${nd.length ? ` ${nd.length} more ${nd.length > 1 ? 'are' : 'is'} not due yet (less than the minimum gap since the last visit).` : ''}</p>
+    <p style="margin:0">${un.length ? `${un.length} due account${un.length > 1 ? 's' : ''} could not be placed:` : 'Every account due in this period has a route.'}${nd.filter(u => u.noLoc).length ? ` ${nd.filter(u => u.noLoc).length} still need a location before they can be routed.` : ''}${nd.filter(u => !u.noLoc).length ? ` ${nd.filter(u => !u.noLoc).length} more are not due in this period.` : ''}</p>
     <ul class="list">${un.map(u => { const a = byId.get(u.id); return `<li><span>${esc(a.name)} <span class="small mut">· ${a.taps} taps · ${esc(a.label)}</span></span><span class="small bad" style="max-width:240px;text-align:right">${esc(u.reason)}</span></li>`; }).join('')}
-    ${nd.slice(0, 8).map(u => `<li><span>${esc(byId.get(u.id).name)}</span><span class="small mut">due from ${dlabel(u.from)}</span></li>`).join('')}</ul>`;
+    ${nd.filter(u => u.noLoc).map(u => `<li><span>${esc(byId.get(u.id).name)}</span><span class="small bad">location needed</span></li>`).join('')}
+    ${nd.filter(u => u.offMonth).map(u => `<li><span>${esc(byId.get(u.id).name)}</span><span class="small mut">not serviced this month</span></li>`).join('')}
+    ${nd.filter(u => !u.noLoc && !u.offMonth).slice(0, 8).map(u => `<li><span>${esc(byId.get(u.id).name)}</span><span class="small mut">due from ${dlabel(u.from)}</span></li>`).join('')}</ul>`;
 }
 
 /* ---------- filters ---------- */
@@ -756,6 +793,7 @@ function draw(fit) {
     routeLines.push({ r, ln });
   });
   accounts.forEach(a => {
+    if (a.lat == null) return;
     const x = assign.get(a.id), rad = 4 + Math.sqrt(a.taps || 1) * 1.4;
     let o;
     if (un.has(a.id)) o = { radius: rad, color: '#c1121f', weight: 2.5, fillOpacity: .05 };
@@ -781,8 +819,8 @@ function focusRoute() {
 function renderAccounts() {
   const k = accounts.filter(a => a.keyed).length;
   $('accSum').textContent = `The ${accounts.length} accounts — ${k} keyed`;
-  $('ctab').innerHTML = '<thead><tr><th>#</th><th>Account</th><th>Area</th><th>Taps</th><th>Time rule</th><th>Service</th><th>Last visit</th><th>Visit gap</th><th>Source</th></tr></thead><tbody>' +
-    accounts.map(a => `<tr><td class="n">${a.id}</td><td>${esc(a.name)}${a.keyed ? ' <span class="pill k">keyed</span>' : ''}${a.group && !a.keyed ? `<br><span class="small mut">usually after ${esc(a.group)}</span>` : ''}</td><td>${esc(a.area)}</td><td class="n">${a.taps}</td><td>${esc(a.label)}${a.recEarliest && a.recAvg ? `<br><span class="small mut">recorded: earliest ${hm(BWS.tmin(a.recEarliest))}, avg ${hm(BWS.tmin(a.recAvg))}</span>` : ''}</td><td class="n">${a.svc ? a.svc + ' min' : 'formula'}</td><td>${esc(a.last)}</td><td>${a.minGap}–${a.maxGap} d</td><td>${a.src === 'sheet' ? 'Keyed sheet' : a.src === 'pattern' ? 'Real pattern' : a.src === 'sample' ? 'Sample' : esc(a.src)}</td></tr>`).join('') + '</tbody>';
+  $('ctab').innerHTML = '<thead><tr><th>#</th><th>Account</th><th>Area</th><th>Taps</th><th>Time rule</th><th>Service</th><th>Last visit</th><th>Visit gap</th><th>Location</th><th>Notes</th></tr></thead><tbody>' +
+    accounts.map(a => `<tr><td class="n">${a.id}</td><td>${esc(a.name)}${a.keyed ? ' <span class="pill k">keyed</span>' : ''}${a.group && !a.keyed ? `<br><span class="small mut">usually after ${esc(a.group)}</span>` : ''}</td><td>${esc(a.area)}</td><td class="n">${a.taps}</td><td>${esc(a.label)}${a.recEarliest && a.recAvg ? `<br><span class="small mut">recorded: earliest ${hm(BWS.tmin(a.recEarliest))}, avg ${hm(BWS.tmin(a.recAvg))}</span>` : ''}</td><td class="n">${a.svc ? a.svc + ' min' : 'formula'}</td><td>${esc(a.last)}</td><td>${a.minGap}–${a.maxGap} d</td><td>${a.lat == null ? '<span class="bad">needed</span>' : a.locConf === 'route' ? 'from route — to confirm' : a.locConf === 'area' ? 'by area' : a.src === 'sample' ? 'sample' : 'approx.'}</td><td class="small">${esc(a.note || '')}</td></tr>`).join('') + '</tbody>';
 }
 
 /* ---------- wiring ---------- */

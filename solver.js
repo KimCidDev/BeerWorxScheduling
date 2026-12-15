@@ -68,7 +68,10 @@ var BWS = (function () {
     const P = inp.params, days = horizon(P), slots = blocks(inp.techs, inp.rules || [], days, P);
     const h0 = days[0], h1 = days[days.length - 1];
     const acc = inp.accounts, nodes = [BASE], notDue = [];
+    const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'][new Date(h0 * 864e5).getUTCMonth()];
     for (const a of acc) {
+      if (a.lat == null || a.lng == null) { notDue.push({ id: a.id, from: '', noLoc: true }); continue; }
+      if (a.months && a.months.length && !a.months.includes(MON)) { notDue.push({ id: a.id, from: '', offMonth: true }); continue; }
       const last = dnum(a.last);
       const dueFrom = P.ignoreDue ? -1e9 : last + a.minGap, dueTo = P.ignoreDue ? 1e9 : last + a.maxGap;
       if (dueFrom > h1) { notDue.push({ id: a.id, from: dstr(dueFrom) }); continue; }
@@ -96,7 +99,10 @@ var BWS = (function () {
       A[i] = lo; B[i] = hi;
       const ok = new Uint8Array(days.length);
       days.forEach((dn, di) => {
-        let v = dn >= c.dueFrom && (dn <= c.dueTo || c.dueTo < h0) && !(c.closed || []).includes(wday(dn));
+        const wd = wday(dn), dom = new Date(dn * 864e5).getUTCDate();
+        let v = dn >= c.dueFrom && (dn <= c.dueTo || c.dueTo < h0) && !(c.closed || []).includes(wd);
+        if (v && c.only && c.only.length && !c.only.includes(wd)) v = false;              // e.g. "Mondays only"
+        if (v && c.nth && !(wd === c.nth[1] && Math.floor((dom - 1) / 7) + 1 === c.nth[0])) v = false; // e.g. "1st Tuesday"
         if (v && c.keyed && P.keyMode === 'early' && di >= P.earlyDays) v = false;
         ok[di] = v ? 1 : 0;
       });
@@ -289,8 +295,14 @@ const total = (pb, costs, un, routes) => {
     const R = [], perTech = {};
     let km = 0, travel = 0, svc = 0, served = 0, taps = 0;
     const tt = d => d <= 8 ? d / P.vUrban * 60 : 8 / P.vUrban * 60 + (d - 8) / P.vHwy * 60;
+    const svcOf = a => P.useRecorded && a.svc ? a.svc : P.svcBase + P.svcPerTap * (a.taps || 1);
     for (const [k, vs] of groups) {
-      vs.sort((x, y) => x.start - y.start);
+      vs.sort((x, y) => (x.order ?? x.start) - (y.order ?? y.start));
+      if (vs[0].start == null) { // only the order is known: run the day with the same travel model, opening times and service times
+        const tech = (inp.techs || [])[vs[0].tech]; let t = tech ? tmin(tech.start) : 360, prev = BASE;
+        vs.forEach((v, i) => { const a = byId.get(v.id), lo = a.keyed ? 0 : a.lo; const tr = tt(hav(prev, a) * P.roadFactor);
+          if (i === 0) t = Math.max(t, lo - tr); t += tr; if (t < lo) t = lo; v.start = t; v.end = t + svcOf(a); t = v.end; prev = a; });
+      }
       let prev = BASE, rk = 0, rt = 0, rs = 0;
       const stops = vs.map(v => {
         const a = byId.get(v.id), d = hav(prev, a) * P.roadFactor;
