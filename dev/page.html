@@ -215,12 +215,6 @@ textarea{width:100%;min-height:90px;border:1px solid var(--line);border-radius:8
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:22px;margin-top:28px}
 .card{border:1px solid var(--line);border-radius:12px;padding:16px}
 .sc{display:grid;gap:10px;margin-top:6px}
-.sc .h{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:600}
-.sc .r{display:grid;grid-template-columns:minmax(120px,190px) minmax(0,1fr) 96px;gap:8px;align-items:center;font-size:13px;margin-top:3px}
-.sc .tr{height:14px;background:var(--panel);border-radius:4px;overflow:hidden}
-.sc .f{height:100%;border-radius:4px;background:var(--blue)}
-.sc .cur .f{background:var(--ink)}
-.sc .n{text-align:right;font-variant-numeric:tabular-nums}
 .list{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:6px;font-size:14px}
 .list li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:8px;border-top:1px solid var(--line);padding-top:6px}
 @media(max-width:600px){.list li{grid-template-columns:minmax(0,1fr)}.list li>span:last-child{text-align:start!important;max-width:none!important}}
@@ -326,30 +320,28 @@ const NTH = ['', '1st', '2nd', '3rd', '4th'];
 const labelOf = a => (a.keyed ? 'Wildcard — keyed, no time limit' : a.kind === 'fixed' ? 'Fixed start ' + hm(a.lo) : a.kind === 'after' ? 'Afternoon only — from ' + hm(a.lo) : `Opens ${hm(a.lo)} — start by ${hm(a.hi)}`) + ((a.closed || []).length ? ' · closed ' + a.closed.map(d => WD[d]).join('/') : '') + ((a.only || []).length ? ' · only ' + a.only.map(d => WD[d]).join('/') : '') + (a.nth ? ` · ${NTH[a.nth[0]]} ${WD[a.nth[1]]} of the month` : '');
 const DATA_NOTE = /*NOTE*/'';
 const DEFAULT_ACCOUNTS = JSON.parse($('accounts-data').textContent);
-$('dataTag').textContent = DATA_NOTE;
 DEFAULT_ACCOUNTS.forEach(a => a.label = labelOf(a));
 const DEF_TECHS = ['Kim', 'Gabriel', 'Donovan', 'Alan'].map(name => ({ name, on: true, start: '06:00', end: '16:00' }));
 const DEF_RULES = [{ id: 1, on: true, tech: 'Kim', from: '2027-01-01', to: '2027-01-31', days: [], type: 'start_after', start: '08:00', end: '', note: 'January: only after 8 am' }];
 let imported = false, accounts = DEFAULT_ACCOUNTS, techs = store.get('techs') || DEF_TECHS.map(t => ({ ...t })), rules = store.get('rules') || DEF_RULES.map(r => ({ ...r }));
-function mulberry(a) { return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const SADJ = ['Copper', 'Prairie', 'Chinook', 'Iron', 'Northern', 'Foothills', 'Golden', 'Stone', 'Silver', 'Maple', 'Elbow', 'Twin', 'Lucky', 'Crooked', 'Hidden', 'Big Sky', 'Coyote', 'Ember', 'Granite', 'Aspen', 'Larch', 'Juniper', 'Cedar', 'Magpie', 'Sundance', 'Kestrel', 'Thistle', 'Willow', 'Harvest', 'Lantern', 'Saddle', 'Bluebird', 'Bramble', 'Canyon', 'Driftwood', 'Falcon', 'Glacier', 'Hollow', 'Meadow', 'Pinecone'];
 const SNOUN = ['Tap', 'Barrel', 'Kettle', 'Antler', 'Anchor', 'Fox', 'Mule', 'Pint', 'Grain', 'Bridge', 'Spur', 'Owl', 'Hound', 'Elk', 'Crow', 'Pike', 'Badger', 'Heron', 'Lynx', 'Otter', 'Beaver', 'Moose', 'Raven', 'Trout'];
 const SSUF = ['Pub', 'Taphouse', 'Bar', 'Lounge', 'Kitchen', 'Grill', 'Bistro', 'Eatery', 'Tavern', 'Brewhouse', 'Cantina', 'Social'];
 // Fill the book up to n accounts with samples cloned from the patterns of the real ones (Calgary area only)
 function fillBook(base, n) {
   if (n <= base.length) return base;
-  const r = mulberry(4242), tpl = base.filter(a => a.lat < 51.35 && a.src !== 'sample' && !a.keyed), names = new Set(base.map(a => a.name));
+  const r = BWS.rng(4242), tpl = base.filter(a => a.lat < 51.35 && a.src !== 'sample' && !a.keyed), names = new Set(base.map(a => a.name));
   const dec = []; for (let d = 1; d <= 31; d++) { const s = '2026-12-' + String(d).padStart(2, '0'), w = BWS.wday(BWS.dnum(s)); if (w < 5 && d !== 25 && d !== 28) dec.push(s); }
   const out = base.slice();
   for (let i = base.length; i < n; i++) {
     const t = tpl[Math.floor(r() * tpl.length)];
     let name; do { name = SADJ[Math.floor(r() * SADJ.length)] + ' ' + SNOUN[Math.floor(r() * SNOUN.length)] + ' ' + SSUF[Math.floor(r() * SSUF.length)]; } while (names.has(name)); names.add(name);
-    const keyed = false, ang = r() * 6.283, rad = .004 + r() * .02;
+    const ang = r() * 6.283, rad = .004 + r() * .02;
     const taps = Math.max(1, Math.round((t.taps || 4) * (.7 + r() * .6)));
     const svc = t.svc ? Math.round(t.svc * (.75 + r() * .5)) : null;
-    const a = { id: i + 1, name, src: 'sample', group: '', area: t.area, lat: +(t.lat + Math.sin(ang) * rad).toFixed(5), lng: +(t.lng + Math.cos(ang) * rad * 1.6).toFixed(5), taps, keyed,
-      kind: keyed ? 'wildcard' : t.kind === 'wildcard' ? 'window' : t.kind, lo: keyed ? 0 : t.kind === 'wildcard' ? 600 : t.lo, hi: keyed ? 1440 : t.kind === 'wildcard' ? 840 : t.hi, svc,
-      recEarliest: '', recAvg: '', closed: r() < .15 ? [0] : [], perYear: 12, minGap: 21, maxGap: 42, last: dec[Math.floor(r() * dec.length)], crew2: false };
+    const a = { id: i + 1, name, src: 'sample', group: '', area: t.area, lat: +(t.lat + Math.sin(ang) * rad).toFixed(5), lng: +(t.lng + Math.cos(ang) * rad * 1.6).toFixed(5), taps, keyed: false,
+      kind: t.kind, lo: t.lo, hi: t.hi, svc,
+      recEarliest: '', recAvg: '', closed: r() < .15 ? [0] : [], minGap: 21, maxGap: 42, last: dec[Math.floor(r() * dec.length)], crew2: false };
     a.label = labelOf(a); out.push(a);
   }
   return out;
@@ -424,7 +416,7 @@ $('availTpl').addEventListener('click', () => { $('availText').value = TPL; });
 $('availFile').addEventListener('change', async e => { const f = e.target.files[0]; if (f) $('availText').value = await f.text(); });
 $('availImport').addEventListener('click', () => {
   const raw = $('availText').value, hi = raw.toLowerCase().search(/tech\s*,\s*from\s*,/);
-  const rows = parseCSV(hi >= 0 ? raw.slice(hi) : raw), names = new Set(techs.map(t => t.name.toLowerCase())), bad = [];
+  const rows = parseCSV(hi >= 0 ? raw.slice(hi) : raw), bad = [];
   const types = { off: 'off', day_off: 'off', start_after: 'start_after', starts_after: 'start_after', end_before: 'end_before', ends_before: 'end_before', extra: 'extra', night: 'night', night_shift: 'night', night_ok: 'night', night_shift_ok: 'night' };
   let n = 0;
   rows.forEach((r, i) => {
@@ -460,7 +452,7 @@ $('accFile').addEventListener('change', async e => {
     const lo = BWS.tmin(r.window_from) ?? 480, hi = BWS.tmin(r.window_to) ?? 900;
     const closed = (r.closed_days || '').split(/[;\s|/]+/).map(s => WD.findIndex(w => w.toLowerCase() === s.slice(0, 3).toLowerCase())).filter(x => x >= 0);
     const kind = keyed ? 'wildcard' : hi - lo <= 30 ? 'fixed' : lo >= 720 ? 'after' : 'window';
-    out.push({ id: +r.id || out.length + 1, name: r.name, area: r.area || '', src: r.source || 'import', group: r.usual_group || '', lat, lng, taps: +r.taps || 1, keyed, kind, lo: keyed ? 0 : lo, hi: keyed ? 1440 : hi, svc: +r.service_min || null, recEarliest: r.recorded_earliest || (keyed ? '06:00' : ''), recAvg: r.recorded_avg || '', closed, perYear: 12, minGap: +r.min_gap_days || 21, maxGap: +r.max_gap_days || 42, last: r.last_visit, crew2: /^(y|yes|true|1|sim)$/i.test(r.two_person || '') });
+    out.push({ id: +r.id || out.length + 1, name: r.name, area: r.area || '', src: r.source || 'import', group: r.usual_group || '', lat, lng, taps: +r.taps || 1, keyed, kind, lo: keyed ? 0 : lo, hi: keyed ? 1440 : hi, svc: +r.service_min || null, recEarliest: r.recorded_earliest || (keyed ? '06:00' : ''), recAvg: r.recorded_avg || '', closed, minGap: +r.min_gap_days || 21, maxGap: +r.max_gap_days || 42, last: r.last_visit, crew2: /^(y|yes|true|1|sim)$/i.test(r.two_person || '') });
   });
   if (!out.length) { $('accMsg').innerHTML = '<span class="bad">No valid rows. Needed: name, lat, lng and last_visit (YYYY-MM-DD).</span>'; return; }
   out.forEach(a => a.label = labelOf(a));
@@ -526,7 +518,7 @@ function onMsg(d) {
   if (d.req !== req) return;
   if (d.type === 'main') { planned = d.plan; planned.P = scen.P; measureActual(); show(); }
   else if (d.type === 'scen') { scen[d.key] = d; if (d.key.startsWith('N:')) renderNight(); else renderScen(); }
-  else if (d.type === 'done') { renderScen(true); }
+  else if (d.type === 'done') renderScen();
 }
 
 /* ---------- actual schedule ---------- */
@@ -537,7 +529,7 @@ $('actTpl').addEventListener('click', () => {
   $('actText').value = 'date,tech,account,start,end\n' + [['2027-01-04', techs[0].name, ex[0], '6:00 am', '8:10 am'], ['2027-01-04', techs[0].name, ex[1], '8:30 am', '9:40 am'], ['2027-01-04', techs[0].name, ex[2], '10:00 am', '10:20 am']].map(r => [r[0], r[1], csvCell(r[2].name), r[3], r[4]].join(',')).join('\n');
 });
 $('actFile').addEventListener('change', async e => { const f = e.target.files[0]; if (f) $('actText').value = await f.text(); });
-$('actClear').addEventListener('click', () => { actual = null; actualPlan = null; view = 'plan'; $('actText').value = ''; $('actMsg').textContent = ''; setView('plan'); schedule(); });
+$('actClear').addEventListener('click', () => { actual = null; actualPlan = null; $('actText').value = ''; $('actMsg').textContent = ''; setView('plan'); schedule(); });
 $('actImport').addEventListener('click', () => {
   const rows = parseCSV($('actText').value), byName = new Map(accounts.map(a => [norm(a.name), a]));
   const visits = [], miss = new Map(), bad = [];
@@ -602,7 +594,7 @@ async function decryptReal(pw) {
 function applyReal(R) {
   R.accounts.forEach(a => a.label = labelOf(a));
   imported = true; accounts = R.accounts; byId = new Map(accounts.map(a => [a.id, a]));
-  techs = R.techNames.map((n, i) => ({ name: n, on: true, start: '06:00', end: '17:30' }));
+  techs = R.techNames.map(n => ({ name: n, on: true, start: '06:00', end: '17:30' }));
   rules = []; nightTechs = []; renderTechs(); renderRules(); renderNightTechs();
   $('from').value = R.from; $('to').value = R.to; $('bookSize').disabled = true;
   $('bookNote').textContent = 'Using the real accounts from Alex\'s January schedule.';
@@ -623,7 +615,7 @@ if ($('secure-data')) {
 /* ---------- results ---------- */
 function show() {
   plan = view === 'actual' && actualPlan ? actualPlan : planned;
-  const m = planned.m, P = planned.P, days = planned.days;
+  const m = planned.m, days = planned.days;
   if (dayF && !days.includes(dayF)) dayF = '';
   $('status').textContent = `Built in ${fmt(planned.ms / 1000, 1)} s · ${days.length} working days · ${planned.slots} technician shifts available · ${actual ? actual.ids.size + ' accounts from the actual schedule' : accounts.length + ' accounts'}`;
   $('headline').textContent = `${m.served} of ${m.due} due accounts scheduled in ${m.used} technician-days`;
@@ -682,7 +674,7 @@ function renderNight() {
     <div class="scroll"><table class="ctab"><thead><tr><th>Scenario</th><th>Accounts placed</th><th>Days worked</th><th>Night shifts</th><th>Longest day</th><th>Weeks of ≤4 days</th><th>Km</th><th>Labour</th></tr></thead><tbody>${rows}</tbody></table></div>
     <p class="small mut" style="margin:8px 0 0">A night shift starts at ${esc(hm(BWS.tmin($('nightStart').value || '01:00')))}, takes keyed accounts until opening hours and can carry on into the day, up to ${fmt(+$('maxDayH').value || 15, 1)} h. Hours before ${esc(hm(BWS.tmin($('nightEnd').value || '06:00')))} get a ${fmt(+$('nightPremium').value)}% premium and ${fmt(+$('nightFaster').value)}% faster driving. Not counted: lone-worker safety, alarm codes and client consent.</p>`;
 }
-function renderScen(done) {
+function renderScen() {
   if (!planned) return;
   const cur = { key: 'Current settings', m: planned.m, unserved: planned.m.unserved, cur: true };
   const rows = [cur].concat(scen.order.filter(k => !k.startsWith('N:')).map(k => scen[k] ? { key: k, m: scen[k].m, unserved: scen[k].unserved } : { key: k }));
@@ -836,7 +828,6 @@ $('reset').addEventListener('click', () => {
   for (const k in v) $(k).value = v[k];
   ['sat', 'converge'].forEach(id => $(id).checked = false); ['useRecorded', 'returnBase'].forEach(id => $(id).checked = true);
   document.querySelector('input[name=km][value=wildcard]').checked = true; document.querySelector('input[name=wm][value=hard]').checked = true;
-  $('dataTag').textContent = DATA_NOTE;
   $('accMsg').textContent = '';
   nightDays = [1, 2, 3]; nightTechs = ['Kim', 'Gabriel']; store.set('nightDays', null); store.set('nightTechs', null); renderNightDays(); renderNightTechs();
   renderTechs(); renderRules(); renderAccounts(); schedule();

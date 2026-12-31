@@ -166,7 +166,7 @@ var BWS = (function () {
     return un;
   }
   // balance: a small cost that grows with the square of each technician's working days
-const total = (pb, costs, un, routes) => {
+  const total = (pb, costs, un, routes) => {
     let v = 0; for (const x of costs) v += x; for (const c of un) v += penalty(pb, c);
     if (routes && pb.P.balW) { const d = {}; routes.forEach((s, ri) => { if (s.length) { const t = pb.slots[ri].tech; d[t] = (d[t] || 0) + 1; } }); for (const k in d) v += d[k] * d[k] * pb.P.balW; }
     return v;
@@ -252,24 +252,23 @@ const total = (pb, costs, un, routes) => {
   }
   function report(pb, sol) {
     const P = pb.P, R = [], perTech = {};
-    let km = 0, travel = 0, svc = 0, wait = 0, late = 0, served = 0, taps = 0, night = 0, offD = 0, offN = 0, labour = 0, nightH = 0, nightShifts = 0, dayUsed = 0, keyedNightH = 0, nightVisits = 0, maxDayH = 0;
+    let km = 0, travel = 0, svc = 0, served = 0, labour = 0, nightShifts = 0, keyedNightH = 0, nightVisits = 0, maxDayH = 0;
     const workDays = {};
     sol.routes.forEach((seq, ri) => {
       if (!seq.length) return;
       const s = pb.slots[ri], d = detail(pb, seq, s);
-      km += d.km; travel += d.travel; wait += d.wait; late += d.late;
-      let sv = 0; seq.forEach(c => { if (pb.TG[c] > 0) { offD += Math.abs(s.date - pb.TG[c]); offN++; } sv += pb.S[c]; served++; taps += pb.nodes[c].taps || 0; if (s.night) night++; });
+      km += d.km; travel += d.travel;
+      let sv = 0; seq.forEach(c => { sv += pb.S[c]; served++; });
       svc += sv;
-      const pt = perTech[s.tech] = perTech[s.tech] || { days: 0, hours: 0, km: 0 };
-      pt.days++; pt.hours += (d.end - d.depart) / 60; pt.km += d.km;
       const hrs = (d.end - d.depart) / 60;
+      const pt = perTech[s.tech] = perTech[s.tech] || { days: 0, hours: 0, km: 0 };
+      pt.days++; pt.hours += hrs; pt.km += d.km;
       labour += hrs * P.hourCost + d.nightMin / 60 * P.hourCost * (P.nightPremium || 0) / 100;
-      if (d.nightMin > 0) { nightH += d.nightMin / 60; nightShifts++; }
-      d.stops.forEach(x => { if (x.night) { nightVisits++; keyedNightH += pb.S[pb.nodes.findIndex(nd => nd.id === x.id)] / 60; } });
+      if (d.nightMin > 0) nightShifts++;
+      d.stops.forEach((x, i) => { if (x.night) { nightVisits++; keyedNightH += pb.S[seq[i]] / 60; } });
       maxDayH = Math.max(maxDayH, hrs);
       const wk = Math.floor((s.date + 3) / 7); workDays[s.tech + '|' + wk] = (workDays[s.tech + '|' + wk] || 0) + 1;
-      dayUsed++;
-      R.push({ tech: s.tech, day: s.day, date: dstr(s.date), night: s.night, nightShift: d.nightMin > 0, start: s.start, end: s.end, depart: d.depart, finish: d.end, km: d.km, travel: d.travel, svc: sv, wait: d.wait, late: d.late, back: d.back, stops: d.stops });
+      R.push({ tech: s.tech, day: s.day, date: dstr(s.date), night: s.night, depart: d.depart, finish: d.end, km: d.km, travel: d.travel, svc: sv, wait: d.wait, late: d.late, back: d.back, stops: d.stops });
     });
     // room left for service calls: shift time not used by cleanings, and working days after the last cleaning
     let availMin = 0, usedMin = 0, lastDay = -1;
@@ -281,19 +280,19 @@ const total = (pb, costs, un, routes) => {
       unserved: sol.un.map(c => ({ id: pb.nodes[c].id, reason: reason(pb, c) })),
       notDue: pb.notDue,
       days: pb.days.map(dstr), slots: pb.slots.length,
-      m: { km, fuel: fuelL * P.fuelPrice, fuelL, travelH: travel / 60, svcH: svc / 60, waitH: wait / 60, lateMin: late, used: R.length, served, taps, night,
-        perDay: R.length ? served / R.length : 0, labour, nightH, nightShifts, dayUsed, keyedNightH, nightVisits, maxDayH, freeH: Math.max(0, availMin - usedMin) / 60, lastDate: lastDay >= 0 ? dstr(pb.days[lastDay]) : '', daysAfter: lastDay >= 0 ? pb.days.length - 1 - lastDay : pb.days.length, shortWeeks: Object.values(workDays).filter(v => v <= 4).length, techWeeks: Object.keys(workDays).length, kmPerAcc: served ? km / served : 0, due: pb.n - 1, unserved: sol.un.length, daysOff: offN ? offD / offN : 0 }
+      m: { km, fuel: fuelL * P.fuelPrice, fuelL, travelH: travel / 60, svcH: svc / 60, used: R.length, served,
+        perDay: R.length ? served / R.length : 0, labour, nightShifts, dayUsed: R.length, keyedNightH, nightVisits, maxDayH, freeH: Math.max(0, availMin - usedMin) / 60, lastDate: lastDay >= 0 ? dstr(pb.days[lastDay]) : '', daysAfter: lastDay >= 0 ? pb.days.length - 1 - lastDay : pb.days.length, shortWeeks: Object.values(workDays).filter(v => v <= 4).length, techWeeks: Object.keys(workDays).length, kmPerAcc: served ? km / served : 0, due: pb.n - 1, unserved: sol.un.length }
     };
   }
 
   /* ---------- measure a schedule that was actually driven, with the same distance model ---------- */
   // visits: [{date:'YYYY-MM-DD', tech: index, id, start: min, end: min}]
   function measure(inp, visits) {
-    const P = inp.params; P.costKm = P.lPer100 / 100 * P.fuelPrice;
+    const P = inp.params;
     const byId = new Map(inp.accounts.map(a => [a.id, a])), groups = new Map();
     visits.forEach(v => { const k = v.tech + '|' + v.date; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(v); });
     const R = [], perTech = {};
-    let km = 0, travel = 0, svc = 0, served = 0, taps = 0;
+    let km = 0, travel = 0, svc = 0, served = 0;
     const tt = d => d <= 8 ? d / P.vUrban * 60 : 8 / P.vUrban * 60 + (d - 8) / P.vHwy * 60;
     const svcOf = a => P.useRecorded && a.svc ? a.svc : P.svcBase + P.svcPerTap * (a.taps || 1);
     for (const [k, vs] of groups) {
@@ -306,7 +305,7 @@ const total = (pb, costs, un, routes) => {
       let prev = BASE, rk = 0, rt = 0, rs = 0;
       const stops = vs.map(v => {
         const a = byId.get(v.id), d = hav(prev, a) * P.roadFactor;
-        rk += d; rt += tt(d); rs += v.end - v.start; prev = a; served++; taps += a.taps || 0;
+        rk += d; rt += tt(d); rs += v.end - v.start; prev = a; served++;
         return { id: v.id, start: v.start, end: v.end, wait: 0, late: 0, leg: d };
       });
       let back = 0; if (P.returnBase) { back = hav(prev, BASE) * P.roadFactor; rk += back; rt += tt(back); }
@@ -319,7 +318,7 @@ const total = (pb, costs, un, routes) => {
     R.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.tech - b.tech);
     const fuelL = km * P.lPer100 / 100;
     return { routes: R, perTech, unserved: [], notDue: [], days: horizon(P).map(dstr), slots: 0,
-      m: { km, fuel: fuelL * P.fuelPrice, fuelL, travelH: travel / 60, svcH: svc / 60, waitH: 0, lateMin: 0, used: R.length, served, taps, night: 0,
+      m: { km, fuel: fuelL * P.fuelPrice, fuelL, travelH: travel / 60, svcH: svc / 60, used: R.length, served,
         perDay: R.length ? served / R.length : 0, kmPerAcc: served ? km / served : 0, due: served, unserved: 0 } };
   }
 
@@ -330,7 +329,7 @@ const total = (pb, costs, un, routes) => {
     return report(pb, optimize(pb, iters || P.iters || 3000, seed || 101));
   }
 
-  return { solve, measure, BASE, WD, dnum, dstr, wday, tmin, horizon, blocks };
+  return { solve, measure, rng, BASE, WD, dnum, dstr, wday, tmin, blocks };
 })();
 if (typeof module !== 'undefined') module.exports = BWS;
 if (typeof self !== 'undefined' && typeof importScripts === 'function') {
